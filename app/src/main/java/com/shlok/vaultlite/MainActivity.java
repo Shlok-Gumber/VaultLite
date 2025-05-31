@@ -11,6 +11,10 @@ import android.widget.ListView;
 import android.widget.TextView;
 import androidx.appcompat.app.AppCompatActivity;
 import com.google.android.material.floatingactionbutton.FloatingActionButton;
+
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.util.ArrayList;
 
 public class MainActivity extends AppCompatActivity {
@@ -56,18 +60,13 @@ public class MainActivity extends AppCompatActivity {
         if (requestCode == PICK_FILE_REQUEST_CODE && resultCode == RESULT_OK && data != null) {
             Uri uri = data.getData();
             if (uri != null) {
-                try {
-                    getContentResolver().takePersistableUriPermission(uri,
-                            Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                getContentResolver().takePersistableUriPermission(uri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION);
 
-                    String fileName = getFileNameFromUri(uri);
+                String fileName = getFileNameFromUri(uri);
 
-                    if (fileName != null && !fileName.trim().isEmpty() && !"Unknown".equals(fileName)) {
-                        fileNames.add(fileName);
-                        updateEmptyState();
-                    }
-                } catch (Exception e) {
-                    // Handle errors silently for now
+                if (fileName != null && !fileName.trim().isEmpty()) {
+                    showPasswordPrompt(uri, fileName);
                 }
             }
         }
@@ -119,5 +118,46 @@ public class MainActivity extends AppCompatActivity {
                 listView.invalidateViews();
             });
         }
+    }
+
+    private void encryptSelectedFile(Uri uri, String fileName, String password) {
+        try {
+            File inputFile = new File(getCacheDir(), "temp_input");
+            try (FileInputStream is = (FileInputStream) getContentResolver().openInputStream(uri);
+                 FileOutputStream os = new FileOutputStream(inputFile)) {
+                byte[] buffer = new byte[1024];
+                int read;
+                while ((read = is.read(buffer)) != -1) {
+                    os.write(buffer, 0, read);
+                }
+            }
+
+            File encryptedFile = new File(getFilesDir(), fileName + ".enc");
+            CryptoUtils.encryptFile(inputFile, encryptedFile, password);
+
+            fileNames.add(fileName + " (Encrypted)");
+            updateEmptyState();
+
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+    }
+
+    private void showPasswordPrompt(Uri fileUri, String fileName) {
+        androidx.appcompat.app.AlertDialog.Builder builder = new androidx.appcompat.app.AlertDialog.Builder(this);
+        builder.setTitle("Enter Password");
+
+        final android.widget.EditText input = new android.widget.EditText(this);
+        input.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        builder.setView(input);
+
+        builder.setPositiveButton("Encrypt", (dialog, which) -> {
+            String password = input.getText().toString();
+            encryptSelectedFile(fileUri, fileName, password);
+        });
+
+        builder.setNegativeButton("Cancel", (dialog, which) -> dialog.cancel());
+
+        builder.show();
     }
 }
