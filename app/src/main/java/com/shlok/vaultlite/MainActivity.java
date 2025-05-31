@@ -1,16 +1,25 @@
 package com.shlok.vaultlite;
 
+import android.app.AlertDialog;
 import android.content.Intent;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Environment;
 import android.provider.OpenableColumns;
+import android.text.InputType;
 import android.view.View;
 import android.widget.ArrayAdapter;
+import android.widget.EditText;
 import android.widget.ListView;
 import android.widget.TextView;
+import android.widget.Toast;
+
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.content.FileProvider;
+
 import com.google.android.material.floatingactionbutton.FloatingActionButton;
+import com.google.android.material.snackbar.Snackbar;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -34,8 +43,15 @@ public class MainActivity extends AppCompatActivity {
         emptyText = findViewById(R.id.text_empty);
         listView = findViewById(R.id.file_list_view);
 
-        adapter = new ArrayAdapter<>(this, android.R.layout.simple_list_item_1, fileNames);
+        adapter = new FileListAdapter(this, fileNames, fileName -> showPasswordPromptForDecryption(fileName));
         listView.setAdapter(adapter);
+
+        loadEncryptedFiles();
+
+        File decryptedDir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "VaultLiteDecrypted");
+        if (!decryptedDir.exists()) {
+            decryptedDir.mkdirs();
+        }
 
         FloatingActionButton fab = findViewById(R.id.fab_add_file);
         fab.setOnClickListener(v -> openFilePicker());
@@ -160,4 +176,109 @@ public class MainActivity extends AppCompatActivity {
 
         builder.show();
     }
+
+    private void loadEncryptedFiles() {
+        File dir = getFilesDir();
+        File[] files = dir.listFiles((d, name) -> name.endsWith(".enc"));
+        if (files != null) {
+            for (File file : files) {
+                String displayName = file.getName().replace(".enc", "") + " (Encrypted)";
+                if (!fileNames.contains(displayName)) {
+                    fileNames.add(displayName);
+                }
+            }
+            updateEmptyState();
+        }
+    }
+
+    private void showPasswordPromptForDecryption(String encryptedFileName) {
+        AlertDialog.Builder builder = new AlertDialog.Builder(this);
+        builder.setTitle("Enter Password to Decrypt");
+
+        final EditText input = new EditText(this);
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        builder.setView(input);
+
+        builder.setPositiveButton("Decrypt", (dialog, which) -> {
+            String password = input.getText().toString();
+            decryptFile(encryptedFileName, password);
+        });
+
+        builder.setNegativeButton("Cancel", (dialog, which) -> dialog.cancel());
+
+        builder.show();
+    }
+
+    private void decryptFile(String encryptedFileName, String password) {
+        try {
+            String baseName = encryptedFileName.replace(" (Encrypted)", "").replace(".enc", "");
+            File encryptedFile = new File(getFilesDir(), baseName + ".enc");
+            File decryptedFile = new File(
+                    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS + "/VaultLiteDecrypted"),
+                    baseName
+            );
+
+            // Create folder if it doesn't exist
+            if (!decryptedFile.getParentFile().exists()) {
+                decryptedFile.getParentFile().mkdirs();
+            }
+
+            CryptoUtils.decryptFile(encryptedFile, decryptedFile, password);
+
+            // ✅ Delete encrypted file
+            if (encryptedFile.exists()) {
+                boolean deleted = encryptedFile.delete();
+                if (!deleted) {
+                    Toast.makeText(this, "Warning: Couldn't delete encrypted file", Toast.LENGTH_SHORT).show();
+                }
+            }
+
+            // ✅ Remove from list
+            // ✅ Remove from list and refresh
+            fileNames.remove(encryptedFileName);
+            adapter.notifyDataSetChanged();
+            updateEmptyState();
+
+            // ✅ Snackbar with "View" button
+            Snackbar.make(findViewById(android.R.id.content),
+                            "File decrypted to Downloads/VaultLiteDecrypted",
+                            Snackbar.LENGTH_LONG)
+                    .setAction("View", v -> {
+
+                        Uri fileUri = FileProvider.getUriForFile(
+                                this,
+                                getPackageName() + ".provider",
+                                decryptedFile
+                        );
+
+                        // Get MIME type dynamically
+                        String mimeType = getMimeType(decryptedFile);
+
+                        Intent openIntent = new Intent(Intent.ACTION_VIEW);
+                        openIntent.setDataAndType(fileUri, mimeType);
+                        openIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+
+                        try {
+                            startActivity(Intent.createChooser(openIntent, "Open decrypted file"));
+                        } catch (Exception e) {
+                            Toast.makeText(this, "No app to open this file", Toast.LENGTH_SHORT).show();
+                        }
+                    }).show();
+
+        } catch (Exception e) {
+            e.printStackTrace();
+            Toast.makeText(this, "Decryption failed", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+
+    private String getMimeType(File file) {
+        String extension = android.webkit.MimeTypeMap.getFileExtensionFromUrl(file.getAbsolutePath());
+        if (extension != null) {
+            return android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension.toLowerCase());
+        }
+        return "*/*";  // Fallback
+    }
+
+
 }
