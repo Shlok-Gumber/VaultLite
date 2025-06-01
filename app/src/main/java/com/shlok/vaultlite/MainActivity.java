@@ -43,7 +43,17 @@ public class MainActivity extends AppCompatActivity {
         emptyText = findViewById(R.id.text_empty);
         listView = findViewById(R.id.file_list_view);
 
-        adapter = new FileListAdapter(this, fileNames, fileName -> showPasswordPromptForDecryption(fileName));
+        adapter = new FileListAdapter(this, fileNames, new FileListAdapter.FileActionListener() {
+            @Override
+            public void onDecryptClick(String fileName) {
+                showPasswordPromptForDecryption(fileName);
+            }
+
+            @Override
+            public void onDeleteClick(String fileName) {
+                showPasswordPromptForDeletion(fileName);
+            }
+        });
         listView.setAdapter(adapter);
 
         loadEncryptedFiles();
@@ -280,5 +290,44 @@ public class MainActivity extends AppCompatActivity {
         return "*/*";  // Fallback
     }
 
+    private void showPasswordPromptForDeletion(String fileName) {
+        AlertDialog.Builder builder = new AlertDialog.Builder(this);
+        builder.setTitle("Enter Password to Delete (Once Deleted File Cannot Be Recovered");
+
+        final EditText input = new EditText(this);
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        builder.setView(input);
+
+        builder.setPositiveButton("Delete", (dialog, which) -> {
+            String password = input.getText().toString();
+            try {
+                File encryptedFile = new File(getFilesDir(), fileName.replace(" (Encrypted)", "") + ".enc");
+
+                // Try decrypting to temp file to verify password
+                File tempOutput = new File(getCacheDir(), "temp_verify");
+                CryptoUtils.decryptFile(encryptedFile, tempOutput, password);
+
+                // If no exception, delete encrypted file and update UI
+                boolean deleted = encryptedFile.delete();
+                if (deleted) {
+                    fileNames.remove(fileName);
+                    adapter.notifyDataSetChanged();
+                    updateEmptyState();
+                    Toast.makeText(this, "File deleted", Toast.LENGTH_SHORT).show();
+                } else {
+                    Toast.makeText(this, "Couldn't delete file", Toast.LENGTH_SHORT).show();
+                }
+
+                tempOutput.delete(); // cleanup temp file
+
+            } catch (Exception e) {
+                Toast.makeText(this, "Incorrect password", Toast.LENGTH_SHORT).show();
+            }
+        });
+
+        builder.setNegativeButton("Cancel", (dialog, which) -> dialog.cancel());
+
+        builder.show();
+    }
 
 }

@@ -18,6 +18,7 @@ public class FileListAdapter extends ArrayAdapter<String> {
 
     public interface FileActionListener {
         void onDecryptClick(String fileName);
+        void onDeleteClick(String fileName);  // 👈 Add this
     }
 
     public FileListAdapter(Context context, ArrayList<String> fileNames, FileActionListener listener) {
@@ -46,6 +47,9 @@ public class FileListAdapter extends ArrayAdapter<String> {
             popup.setOnMenuItemClickListener(item -> {
                 if (item.getItemId() == R.id.action_decrypt) {
                     listener.onDecryptClick(fileName);
+                    return true;
+                } else if (item.getItemId() == R.id.action_delete) {
+                    listener.onDeleteClick(fileName);  // 👈 Call the new handler
                     return true;
                 }
                 return false;

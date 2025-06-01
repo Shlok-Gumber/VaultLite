@@ -4,4 +4,10 @@
         android:id="@+id/action_decrypt"
         android:title="Decrypt"
         android:icon="@android:drawable/ic_menu_save"/>
+
+    <item
+        android:id="@+id/action_delete"
+        android:title="Delete"
+        android:icon="@android:drawable/ic_menu_delete"/>
+
 </menu>
