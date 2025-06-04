@@ -6,16 +6,19 @@ import android.database.Cursor;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Environment;
+import android.os.Looper;
 import android.provider.OpenableColumns;
 import android.text.InputType;
 import android.view.View;
 import android.widget.ArrayAdapter;
 import android.widget.EditText;
 import android.widget.ListView;
+import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.cardview.widget.CardView;
 import androidx.core.content.FileProvider;
 
 import com.google.android.material.floatingactionbutton.FloatingActionButton;
@@ -25,6 +28,10 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.util.ArrayList;
+import java.util.concurrent.Executor;
+import java.util.concurrent.Executors;
+
+import android.os.Handler;
 
 public class MainActivity extends AppCompatActivity {
 
@@ -34,6 +41,9 @@ public class MainActivity extends AppCompatActivity {
     private ArrayAdapter<String> adapter;
     private TextView emptyText;
     private ListView listView;
+    ProgressBar progressBar;
+    TextView progressText;
+    View progressOverlay;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -42,6 +52,9 @@ public class MainActivity extends AppCompatActivity {
 
         emptyText = findViewById(R.id.text_empty);
         listView = findViewById(R.id.file_list_view);
+        progressBar = findViewById(R.id.progressBar);
+        progressText = findViewById(R.id.progressText);
+
 
         adapter = new FileListAdapter(this, fileNames, new FileListAdapter.FileActionListener() {
             @Override
@@ -147,26 +160,60 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void encryptSelectedFile(Uri uri, String fileName, String password) {
-        try {
-            File inputFile = new File(getCacheDir(), "temp_input");
-            try (FileInputStream is = (FileInputStream) getContentResolver().openInputStream(uri);
-                 FileOutputStream os = new FileOutputStream(inputFile)) {
-                byte[] buffer = new byte[1024];
-                int read;
-                while ((read = is.read(buffer)) != -1) {
-                    os.write(buffer, 0, read);
+        // Show progress bar immediately (moved up)
+        CardView progressContainer = findViewById(R.id.progress_container);
+        ProgressBar progressBar = findViewById(R.id.progressBar);
+        TextView progressText = findViewById(R.id.progressText);
+        View progressOverlay = findViewById(R.id.progress_overlay);
+
+        progressOverlay.setVisibility(View.VISIBLE);
+        progressContainer.setVisibility(View.VISIBLE);
+        progressBar.setProgress(0);
+        progressText.setText("Progress: 0%");
+
+        Executor executor = Executors.newSingleThreadExecutor();
+        Handler handler = new Handler(Looper.getMainLooper());
+
+        executor.execute(() -> {
+            try {
+                // ✅ Step 1: Copy file from Uri to internal cache
+                File inputFile = new File(getCacheDir(), "temp_input");
+                try (FileInputStream is = (FileInputStream) getContentResolver().openInputStream(uri);
+                     FileOutputStream os = new FileOutputStream(inputFile)) {
+                    byte[] buffer = new byte[4096];
+                    int read;
+                    while ((read = is.read(buffer)) != -1) {
+                        os.write(buffer, 0, read);
+                    }
                 }
+
+                // ✅ Step 2: Create output file
+                File encryptedFile = new File(getFilesDir(), fileName + ".enc");
+
+                // ✅ Step 3: Encrypt and update progress bar from background thread
+                CryptoUtils.encryptFile(inputFile, encryptedFile, password, progress -> {
+                    handler.post(() -> {
+                        progressBar.setProgress(progress);
+                        progressText.setText("Progress: " + progress + "%");
+                    });
+                });
+
+                // ✅ Step 4: After encryption
+                handler.post(() -> {
+                    progressOverlay.setVisibility(View.GONE);
+                    progressContainer.setVisibility(View.GONE);
+                    addFileToList(encryptedFile);
+                    Toast.makeText(MainActivity.this, "Encryption complete", Toast.LENGTH_SHORT).show();
+                });
+
+            } catch (Exception e) {
+                handler.post(() -> {
+                    progressContainer.setVisibility(View.GONE);
+                    Toast.makeText(MainActivity.this, "Encryption failed: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                });
+                e.printStackTrace();
             }
-
-            File encryptedFile = new File(getFilesDir(), fileName + ".enc");
-            CryptoUtils.encryptFile(inputFile, encryptedFile, password);
-
-            fileNames.add(fileName + " (Encrypted)");
-            updateEmptyState();
-
-        } catch (Exception e) {
-            e.printStackTrace();
-        }
+        });
     }
 
     private void showPasswordPrompt(Uri fileUri, String fileName) {
@@ -328,6 +375,56 @@ public class MainActivity extends AppCompatActivity {
         builder.setNegativeButton("Cancel", (dialog, which) -> dialog.cancel());
 
         builder.show();
+    }
+
+    private void encryptLargeFile(File inputFile, File outputFile, String password) {
+        // Show the progress container
+        CardView progressContainer = findViewById(R.id.progress_container);
+        ProgressBar progressBar = findViewById(R.id.progressBar);
+        TextView progressText = findViewById(R.id.progressText);
+
+        progressContainer.setVisibility(View.VISIBLE);
+        progressBar.setProgress(0);
+        progressText.setText("Progress: 0%");
+
+        // Background thread for encryption
+        Executor executor = Executors.newSingleThreadExecutor();
+        Handler handler = new Handler(Looper.getMainLooper());
+
+        executor.execute(() -> {
+            try {
+                // Run encryption with progress callback
+                CryptoUtils.encryptFile(inputFile, outputFile, password, progress -> {
+                    handler.post(() -> {
+                        progressBar.setProgress(progress);
+                        progressText.setText("Progress: " + progress + "%");
+                    });
+                });
+
+                // Encryption finished – update UI
+                handler.post(() -> {
+                    progressContainer.setVisibility(View.GONE);
+                    addFileToList(outputFile); // ✅ Only add file to list now
+                    Toast.makeText(MainActivity.this, "Encryption complete", Toast.LENGTH_SHORT).show();
+                });
+
+            } catch (Exception e) {
+                handler.post(() -> {
+                    progressContainer.setVisibility(View.GONE);
+                    Toast.makeText(MainActivity.this, "Encryption failed", Toast.LENGTH_SHORT).show();
+                });
+                e.printStackTrace();
+            }
+        });
+    }
+
+    private void addFileToList(File file) {
+        String displayName = file.getName().replace(".enc", "") + " (Encrypted)";
+        if (!fileNames.contains(displayName)) {
+            fileNames.add(displayName);
+            adapter.notifyDataSetChanged();
+            updateEmptyState();
+        }
     }
 
 }
