@@ -10,4 +10,9 @@
         android:title="Delete"
         android:icon="@android:drawable/ic_menu_delete"/>
 
+    <item
+        android:id="@+id/action_modify_decrypt"
+        android:title="Modify"
+        android:icon="@android:drawable/ic_menu_edit" />
+
 </menu>

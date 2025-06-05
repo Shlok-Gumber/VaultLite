@@ -19,24 +19,6 @@ public class CryptoUtils {
         return new SecretKeySpec(keyBytes, "AES");
     }
 
-    public static void decryptFile(File inputFile, File outputFile, String password) throws Exception {
-        SecretKey secretKey = getSecretKey(password);
-
-        Cipher cipher = Cipher.getInstance("AES");
-        cipher.init(Cipher.DECRYPT_MODE, secretKey);
-
-        try (FileInputStream fis = new FileInputStream(inputFile);
-             CipherInputStream cis = new CipherInputStream(fis, cipher);
-             FileOutputStream fos = new FileOutputStream(outputFile)) {
-
-            byte[] buffer = new byte[1024];
-            int bytesRead;
-            while ((bytesRead = cis.read(buffer)) != -1) {
-                fos.write(buffer, 0, bytesRead);
-            }
-        }
-    }
-
     public static void encryptFile(File inputFile, File outputFile, String password, ProgressCallback callback) throws Exception {
         SecretKey key = getSecretKey(password);
         Cipher cipher = Cipher.getInstance("AES");
@@ -61,7 +43,7 @@ public class CryptoUtils {
         }
     }
 
-    public static void decryptFileProgress(File inputFile, File outputFile, String password, ProgressCallback callback) throws Exception {
+    public static void decryptFile(File inputFile, File outputFile, String password, ProgressCallback callback) throws Exception {
         SecretKey key = getSecretKey(password);
         Cipher cipher = Cipher.getInstance("AES");
         cipher.init(Cipher.DECRYPT_MODE, key);
