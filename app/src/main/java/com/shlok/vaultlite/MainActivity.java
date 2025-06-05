@@ -54,6 +54,7 @@ public class MainActivity extends AppCompatActivity {
         listView = findViewById(R.id.file_list_view);
         progressBar = findViewById(R.id.progressBar);
         progressText = findViewById(R.id.progressText);
+        progressOverlay = findViewById(R.id.progress_container);
 
 
         adapter = new FileListAdapter(this, fileNames, new FileListAdapter.FileActionListener() {
@@ -194,7 +195,7 @@ public class MainActivity extends AppCompatActivity {
                 CryptoUtils.encryptFile(inputFile, encryptedFile, password, progress -> {
                     handler.post(() -> {
                         progressBar.setProgress(progress);
-                        progressText.setText("Progress: " + progress + "%");
+                        progressText.setText("Encrypting: " + progress + "%");
                     });
                 });
 
@@ -267,65 +268,83 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void decryptFile(String encryptedFileName, String password) {
-        try {
-            String baseName = encryptedFileName.replace(" (Encrypted)", "").replace(".enc", "");
-            File encryptedFile = new File(getFilesDir(), baseName + ".enc");
-            File decryptedFile = new File(
-                    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS + "/VaultLiteDecrypted"),
-                    baseName
-            );
+        String baseName = encryptedFileName.replace(" (Encrypted)", "").replace(".enc", "");
+        File encryptedFile = new File(getFilesDir(), baseName + ".enc");
+        File decryptedFile = new File(
+                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS + "/VaultLiteDecrypted"),
+                baseName
+        );
 
-            // Create folder if it doesn't exist
-            if (!decryptedFile.getParentFile().exists()) {
-                decryptedFile.getParentFile().mkdirs();
-            }
-
-            CryptoUtils.decryptFile(encryptedFile, decryptedFile, password);
-
-            // ✅ Delete encrypted file
-            if (encryptedFile.exists()) {
-                boolean deleted = encryptedFile.delete();
-                if (!deleted) {
-                    Toast.makeText(this, "Warning: Couldn't delete encrypted file", Toast.LENGTH_SHORT).show();
-                }
-            }
-
-            // ✅ Remove from list
-            // ✅ Remove from list and refresh
-            fileNames.remove(encryptedFileName);
-            adapter.notifyDataSetChanged();
-            updateEmptyState();
-
-            // ✅ Snackbar with "View" button
-            Snackbar.make(findViewById(android.R.id.content),
-                            "File decrypted to Downloads/VaultLiteDecrypted",
-                            Snackbar.LENGTH_LONG)
-                    .setAction("View", v -> {
-
-                        Uri fileUri = FileProvider.getUriForFile(
-                                this,
-                                getPackageName() + ".provider",
-                                decryptedFile
-                        );
-
-                        // Get MIME type dynamically
-                        String mimeType = getMimeType(decryptedFile);
-
-                        Intent openIntent = new Intent(Intent.ACTION_VIEW);
-                        openIntent.setDataAndType(fileUri, mimeType);
-                        openIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-
-                        try {
-                            startActivity(Intent.createChooser(openIntent, "Open decrypted file"));
-                        } catch (Exception e) {
-                            Toast.makeText(this, "No app to open this file", Toast.LENGTH_SHORT).show();
-                        }
-                    }).show();
-
-        } catch (Exception e) {
-            e.printStackTrace();
-            Toast.makeText(this, "Decryption failed", Toast.LENGTH_SHORT).show();
+        if (!decryptedFile.getParentFile().exists()) {
+            decryptedFile.getParentFile().mkdirs();
         }
+
+        CardView progressContainer = findViewById(R.id.progress_container);
+        ProgressBar progressBar = findViewById(R.id.progressBar);
+        TextView progressText = findViewById(R.id.progressText);
+        View progressOverlay = findViewById(R.id.progress_overlay);
+
+        progressOverlay.setVisibility(View.VISIBLE);
+        progressContainer.setVisibility(View.VISIBLE);
+        progressBar.setProgress(0);
+        progressText.setText("Decrypting: 0%");
+
+        Executor executor = Executors.newSingleThreadExecutor();
+        Handler handler = new Handler(Looper.getMainLooper());
+
+        executor.execute(() -> {
+            try {
+                CryptoUtils.decryptFileProgress(encryptedFile, decryptedFile, password, progress -> {
+                    handler.post(() -> {
+                        progressBar.setProgress(progress);
+                        progressText.setText("Decrypting: " + progress + "%");
+                    });
+                });
+
+                // On successful decryption
+                handler.post(() -> {
+                    progressOverlay.setVisibility(View.GONE);
+                    progressContainer.setVisibility(View.GONE);
+
+                    boolean deleted = encryptedFile.delete();
+                    if (!deleted) {
+                        Toast.makeText(this, "Warning: Couldn't delete encrypted file", Toast.LENGTH_SHORT).show();
+                    }
+
+                    fileNames.remove(encryptedFileName);
+                    adapter.notifyDataSetChanged();
+                    updateEmptyState();
+
+                    Snackbar.make(findViewById(android.R.id.content),
+                                    "File decrypted to Downloads/VaultLiteDecrypted",
+                                    Snackbar.LENGTH_LONG)
+                            .setAction("View", v -> {
+                                Uri fileUri = FileProvider.getUriForFile(
+                                        this,
+                                        getPackageName() + ".provider",
+                                        decryptedFile
+                                );
+                                String mimeType = getMimeType(decryptedFile);
+                                Intent openIntent = new Intent(Intent.ACTION_VIEW);
+                                openIntent.setDataAndType(fileUri, mimeType);
+                                openIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                                try {
+                                    startActivity(Intent.createChooser(openIntent, "Open decrypted file"));
+                                } catch (Exception e) {
+                                    Toast.makeText(this, "No app to open this file", Toast.LENGTH_SHORT).show();
+                                }
+                            }).show();
+                });
+
+            } catch (Exception e) {
+                handler.post(() -> {
+                    progressOverlay.setVisibility(View.GONE);
+                    progressContainer.setVisibility(View.GONE);
+                    Toast.makeText(this, "Decryption failed: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                });
+                e.printStackTrace();
+            }
+        });
     }
 
 
@@ -375,47 +394,6 @@ public class MainActivity extends AppCompatActivity {
         builder.setNegativeButton("Cancel", (dialog, which) -> dialog.cancel());
 
         builder.show();
-    }
-
-    private void encryptLargeFile(File inputFile, File outputFile, String password) {
-        // Show the progress container
-        CardView progressContainer = findViewById(R.id.progress_container);
-        ProgressBar progressBar = findViewById(R.id.progressBar);
-        TextView progressText = findViewById(R.id.progressText);
-
-        progressContainer.setVisibility(View.VISIBLE);
-        progressBar.setProgress(0);
-        progressText.setText("Progress: 0%");
-
-        // Background thread for encryption
-        Executor executor = Executors.newSingleThreadExecutor();
-        Handler handler = new Handler(Looper.getMainLooper());
-
-        executor.execute(() -> {
-            try {
-                // Run encryption with progress callback
-                CryptoUtils.encryptFile(inputFile, outputFile, password, progress -> {
-                    handler.post(() -> {
-                        progressBar.setProgress(progress);
-                        progressText.setText("Progress: " + progress + "%");
-                    });
-                });
-
-                // Encryption finished – update UI
-                handler.post(() -> {
-                    progressContainer.setVisibility(View.GONE);
-                    addFileToList(outputFile); // ✅ Only add file to list now
-                    Toast.makeText(MainActivity.this, "Encryption complete", Toast.LENGTH_SHORT).show();
-                });
-
-            } catch (Exception e) {
-                handler.post(() -> {
-                    progressContainer.setVisibility(View.GONE);
-                    Toast.makeText(MainActivity.this, "Encryption failed", Toast.LENGTH_SHORT).show();
-                });
-                e.printStackTrace();
-            }
-        });
     }
 
     private void addFileToList(File file) {

@@ -61,6 +61,30 @@ public class CryptoUtils {
         }
     }
 
+    public static void decryptFileProgress(File inputFile, File outputFile, String password, ProgressCallback callback) throws Exception {
+        SecretKey key = getSecretKey(password);
+        Cipher cipher = Cipher.getInstance("AES");
+        cipher.init(Cipher.DECRYPT_MODE, key);
+
+        try (FileInputStream fis = new FileInputStream(inputFile);
+             CipherInputStream cis = new CipherInputStream(fis, cipher);
+             FileOutputStream fos = new FileOutputStream(outputFile)) {
+
+            byte[] buffer = new byte[4096];
+            int total = 0;
+            int read;
+            long fileSize = inputFile.length(); // use encrypted file size
+
+            while ((read = cis.read(buffer)) != -1) {
+                fos.write(buffer, 0, read);
+                total += read;
+
+                int percent = (int) ((total * 100L) / fileSize);
+                callback.onProgress(percent);
+            }
+        }
+    }
+
 
     public interface ProgressCallback {
         void onProgress(int percent);
