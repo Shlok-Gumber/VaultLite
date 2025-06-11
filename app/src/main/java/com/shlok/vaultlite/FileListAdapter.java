@@ -20,6 +20,7 @@ public class FileListAdapter extends ArrayAdapter<String> {
         void onDecryptClick(String fileName);
         void onDeleteClick(String fileName);  // 👈 Add this
        // void onModifyClick(String fileName);
+        void onShareClick(String fileName);
     }
 
     public FileListAdapter(Context context, ArrayList<String> fileNames, FileActionListener listener) {
@@ -56,6 +57,10 @@ public class FileListAdapter extends ArrayAdapter<String> {
 //                    listener.onModifyClick(fileName);
 //                    return true;
 //                }
+                else if (item.getItemId() == R.id.action_share) {
+                    listener.onShareClick(fileName);
+                    return true;
+                }
                 return false;
             });
             popup.show();

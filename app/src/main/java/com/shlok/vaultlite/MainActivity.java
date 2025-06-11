@@ -9,6 +9,7 @@ import android.os.Environment;
 import android.os.Looper;
 import android.provider.OpenableColumns;
 import android.text.InputType;
+import android.util.Log;
 import android.view.View;
 import android.widget.ArrayAdapter;
 import android.widget.EditText;
@@ -75,6 +76,11 @@ public class MainActivity extends AppCompatActivity {
 //            public void onModifyClick(String encryptedFileName) {
 //                showPasswordPromptForModifyDecrypt(encryptedFileName);
 //            }
+
+            @Override
+            public void onShareClick(String encryptedFileName) {
+                showPasswordPromptForSharing(encryptedFileName);
+            }
         });
         listView.setAdapter(adapter);
 
@@ -463,6 +469,96 @@ public class MainActivity extends AppCompatActivity {
             updateEmptyState();
         }
     }
+
+    private void showPasswordPromptForSharing(String encryptedFileName) {
+        AlertDialog.Builder builder = new AlertDialog.Builder(this);
+        builder.setTitle("Enter Password to Send Decrypted File");
+
+        final EditText passwordInput = new EditText(this);
+        passwordInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        builder.setView(passwordInput);
+
+        builder.setPositiveButton("Send", (dialog, which) -> {
+            String password = passwordInput.getText().toString().trim();
+
+            // Clean file name (remove UI label and .enc extension)
+            String originalName = encryptedFileName.replace(" (Encrypted)", "").replace(".enc", "");
+            File encryptedFile = new File(getFilesDir(), originalName + ".enc");
+
+            // Save temporarily in Downloads directly
+            File decryptedFile = new File(getCacheDir(), originalName); // originalName has extension
+
+
+            // Show progress UI
+            CardView progressContainer = findViewById(R.id.progress_container);
+            ProgressBar progressBar = findViewById(R.id.progressBar);
+            TextView progressText = findViewById(R.id.progressText);
+            View progressOverlay = findViewById(R.id.progress_overlay);
+
+            progressOverlay.setVisibility(View.VISIBLE);
+            progressContainer.setVisibility(View.VISIBLE);
+            progressBar.setProgress(0);
+            progressText.setText("Decrypting: 0%");
+
+            Executor executor = Executors.newSingleThreadExecutor();
+            Handler handler = new Handler(Looper.getMainLooper());
+
+            executor.execute(() -> {
+                try {
+                    CryptoUtils.decryptFile(encryptedFile, decryptedFile, password, progress -> {
+                        handler.post(() -> {
+                            progressBar.setProgress(progress);
+                            progressText.setText("Decrypting: " + progress + "%");
+                        });
+                    });
+
+                    handler.post(() -> {
+                        progressOverlay.setVisibility(View.GONE);
+                        progressContainer.setVisibility(View.GONE);
+                        Toast.makeText(this, "File decrypted successfully", Toast.LENGTH_SHORT).show();
+                        shareDecryptedFileAndDelete(decryptedFile); // Share and delete after
+                    });
+
+                } catch (Exception e) {
+                    e.printStackTrace();
+                    handler.post(() -> {
+                        progressOverlay.setVisibility(View.GONE);
+                        progressContainer.setVisibility(View.GONE);
+                        Toast.makeText(this, "Incorrect password or decryption failed.", Toast.LENGTH_SHORT).show();
+                    });
+                }
+            });
+        });
+
+        builder.setNegativeButton("Cancel", (dialog, which) -> dialog.cancel());
+        builder.show();
+    }
+
+    private void shareDecryptedFileAndDelete(File fileToShare) {
+        Uri uri = FileProvider.getUriForFile(this, getPackageName() + ".fileprovider", fileToShare);
+
+        // Detect MIME type
+        String mimeType = getContentResolver().getType(uri);
+        if (mimeType == null) mimeType = "*/*";
+
+        // Share intent
+        Intent intent = new Intent(Intent.ACTION_SEND);
+        intent.setType(mimeType);
+        intent.putExtra(Intent.EXTRA_STREAM, uri);
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+
+        startActivity(Intent.createChooser(intent, "Send Decrypted File"));
+
+        // 🔒 Delete AFTER ~20 seconds (plenty of time for WhatsApp to access)
+        new Handler(Looper.getMainLooper()).postDelayed(() -> {
+            if (fileToShare.exists()) {
+                boolean deleted = fileToShare.delete();
+                Log.d("VaultLite", deleted ? "Temp file deleted." : "Failed to delete file.");
+            }
+        }, 20000); // 20 seconds delay
+    }
+
+
 
 //    private void showPasswordPromptForModifyDecrypt(String encryptedFileName) {
 //        AlertDialog.Builder builder = new AlertDialog.Builder(this);

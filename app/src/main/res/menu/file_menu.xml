@@ -15,4 +15,9 @@
         android:title="Modify"
         android:icon="@android:drawable/ic_menu_edit" />
 
+    <item
+        android:id="@+id/action_share"
+        android:title="Share"
+        android:icon="@android:drawable/ic_menu_share" />
+
 </menu>
