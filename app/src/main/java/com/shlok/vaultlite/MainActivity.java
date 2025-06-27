@@ -1,6 +1,7 @@
 package com.shlok.vaultlite;
 
 import android.app.AlertDialog;
+import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.database.Cursor;
 import android.net.Uri;
@@ -28,6 +29,7 @@ import com.google.android.material.snackbar.Snackbar;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.net.URLConnection;
 import java.util.ArrayList;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
@@ -45,9 +47,6 @@ public class MainActivity extends AppCompatActivity {
     ProgressBar progressBar;
     TextView progressText;
     View progressOverlay;
-    private File currentModifyDecryptedFile = null;
-    private String currentModifyEncryptedFileName = null;
-    private String currentModifyPassword = null;
 
 
     @Override
@@ -60,6 +59,8 @@ public class MainActivity extends AppCompatActivity {
         progressBar = findViewById(R.id.progressBar);
         progressText = findViewById(R.id.progressText);
         progressOverlay = findViewById(R.id.progress_container);
+
+        cleanViewCache();
 
 
         adapter = new FileListAdapter(this, fileNames, new FileListAdapter.FileActionListener() {
@@ -81,6 +82,11 @@ public class MainActivity extends AppCompatActivity {
             public void onShareClick(String encryptedFileName) {
                 showPasswordPromptForSharing(encryptedFileName);
             }
+
+            @Override
+            public void onViewClick(String f) {
+                showPasswordPromptForViewing(f);
+            }
         });
         listView.setAdapter(adapter);
 
@@ -101,6 +107,104 @@ public class MainActivity extends AppCompatActivity {
         fab.setOnClickListener(v -> openFilePicker());
 
         updateEmptyState();
+    }
+
+    private void cleanViewCache() {
+        File dir = new File(getCacheDir(), "view");
+        if (dir.exists()) for (File f : dir.listFiles()) f.delete();
+    }
+
+    private void showPasswordPromptForViewing(String encryptedFileName) {
+        EditText input = new EditText(this);
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+
+        new AlertDialog.Builder(this)
+                .setTitle("Enter password to view")
+                .setView(input)
+                .setPositiveButton("OK", (d, w) ->
+                        viewEncryptedFile(encryptedFileName, input.getText().toString()))
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void viewEncryptedFile(String encryptedDisplayName, String password) {
+
+        // ╔═ Prep source / target files
+        String baseName = encryptedDisplayName
+                .replace(" (Encrypted)", "")
+                .replace(".enc", "");
+        File encFile  = new File(getFilesDir(), baseName + ".enc");
+
+        File tempDir  = new File(getCacheDir(), "view");
+        if (!tempDir.exists()) tempDir.mkdirs();
+
+        File tempFile = new File(tempDir, baseName);   // same extension as original
+
+        CardView  progressContainer = findViewById(R.id.progress_container);
+        ProgressBar progressBar     = findViewById(R.id.progressBar);
+        TextView  progressText      = findViewById(R.id.progressText);
+        View      progressOverlay   = findViewById(R.id.progress_overlay);
+
+        progressOverlay.setVisibility(View.VISIBLE);
+        progressContainer.setVisibility(View.VISIBLE);
+        progressBar.setProgress(0);
+        progressText.setText("Decrypting: 0%");
+
+
+        Executor executor = Executors.newSingleThreadExecutor();
+        Handler  handler  = new Handler(Looper.getMainLooper());
+
+        executor.execute(() -> {
+            try {
+                // ╔═ ⭐ REAL WORK — 4-arg decrypt with progress callback
+                CryptoUtils.decryptFile(encFile, tempFile, password, prog -> {
+                    handler.post(() -> {
+                        progressBar.setProgress(prog);
+                        progressText.setText("Decrypting: " + prog + "%");
+                    });
+                });
+
+                // ╔═ Done → hide overlay & open viewer on UI thread
+                handler.post(() -> {
+                    progressOverlay.setVisibility(View.GONE);
+                    progressContainer.setVisibility(View.GONE);
+
+                    Uri uri = FileProvider.getUriForFile(
+                            this, getPackageName() + ".provider", tempFile);
+
+                    String mime = URLConnection
+                            .guessContentTypeFromName(tempFile.getName());
+                    if (mime == null) mime = "*/*";
+
+                    Intent view = new Intent(Intent.ACTION_VIEW)
+                            .setDataAndType(uri, mime)
+                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+
+                    try {
+                        startActivity(Intent.createChooser(view, "Open with"));
+                    } catch (ActivityNotFoundException e) {
+                        Toast.makeText(this,
+                                "No app found to open this file",
+                                Toast.LENGTH_LONG).show();
+                    }
+
+                    // Auto-purge after 2 min
+                    new Handler(Looper.getMainLooper()).postDelayed(() -> {
+                        if (tempFile.exists()) tempFile.delete();
+                    }, 120_000);
+                });
+
+            } catch (Exception ex) {
+                ex.printStackTrace();
+                handler.post(() -> {
+                    progressOverlay.setVisibility(View.GONE);
+                    progressContainer.setVisibility(View.GONE);
+                    Toast.makeText(this,
+                            "Unable to view file: " + ex.getMessage(),
+                            Toast.LENGTH_LONG).show();
+                });
+            }
+        });
     }
 
     private void openFilePicker() {
@@ -535,7 +639,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void shareDecryptedFileAndDelete(File fileToShare) {
-        Uri uri = FileProvider.getUriForFile(this, getPackageName() + ".fileprovider", fileToShare);
+        Uri uri = FileProvider.getUriForFile(this, getPackageName() + ".provider", fileToShare);
 
         // Detect MIME type
         String mimeType = getContentResolver().getType(uri);

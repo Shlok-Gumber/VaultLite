@@ -20,4 +20,10 @@
         android:title="Share"
         android:icon="@android:drawable/ic_menu_share" />
 
+    <item
+        android:id="@+id/action_view"
+        android:title="View"
+        android:icon="@android:drawable/ic_menu_view" />
+
+
 </menu>
