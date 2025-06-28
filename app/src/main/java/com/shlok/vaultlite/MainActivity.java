@@ -25,6 +25,7 @@ import android.widget.Toast;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.cardview.widget.CardView;
 import androidx.core.content.FileProvider;
+import androidx.documentfile.provider.DocumentFile;
 
 import com.google.android.material.floatingactionbutton.FloatingActionButton;
 import com.google.android.material.snackbar.Snackbar;
@@ -50,6 +51,8 @@ public class MainActivity extends AppCompatActivity {
     private static final int PICK_FILE_REQUEST_CODE = 1001;
     private static final String MODIFY_DIR = Environment.getExternalStoragePublicDirectory(
                             Environment.DIRECTORY_DOWNLOADS + "/VaultLiteModify").getAbsolutePath();
+    private volatile boolean deleteOriginalRequested = false;
+
 
 
     private ArrayList<String> fileNames = new ArrayList<>();
@@ -419,6 +422,12 @@ public class MainActivity extends AppCompatActivity {
                     progressContainer.setVisibility(View.GONE);
                     addFileToList(encryptedFile);
                     Toast.makeText(MainActivity.this, "Encryption complete", Toast.LENGTH_SHORT).show();
+
+                    if (deleteOriginalRequested) {
+                        deleteOriginalFile(uri);
+                        deleteOriginalRequested = false;   // reset for next run
+                    }
+
                 });
 
             } catch (Exception e) {
@@ -432,20 +441,32 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void showPasswordPrompt(Uri fileUri, String fileName) {
-        androidx.appcompat.app.AlertDialog.Builder builder = new androidx.appcompat.app.AlertDialog.Builder(this);
+        AlertDialog.Builder builder = new AlertDialog.Builder(this);
         builder.setTitle("Enter Password");
 
-        final android.widget.EditText input = new android.widget.EditText(this);
-        input.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        final EditText input = new EditText(this);
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         builder.setView(input);
 
-        builder.setPositiveButton("Encrypt", (dialog, which) -> {
+        builder.setPositiveButton("Next", (dialog, which) -> {
             String password = input.getText().toString();
-            encryptSelectedFile(fileUri, fileName, password);
+
+            new AlertDialog.Builder(this)
+                    .setTitle("Delete original file?")
+                    .setMessage("Do you want to delete the original file after encryption?")
+                    .setPositiveButton("Yes, delete", (d2, w2) -> {
+                        deleteOriginalRequested = true;
+                        encryptSelectedFile(fileUri, fileName, password);
+                    })
+                    .setNegativeButton("No, keep it", (d2, w2) -> {
+                        deleteOriginalRequested = false;
+                        encryptSelectedFile(fileUri, fileName, password);
+                    })
+                    .setCancelable(false)
+                    .show();
         });
 
-        builder.setNegativeButton("Cancel", (dialog, which) -> dialog.cancel());
-
+        builder.setNegativeButton("Cancel", (d, w) -> d.cancel());
         builder.show();
     }
 
@@ -929,6 +950,19 @@ public class MainActivity extends AppCompatActivity {
         File[] leftovers = dir.listFiles((d,f) -> f.startsWith(baseName));
         if (leftovers != null) {
             for (File f : leftovers) f.delete();
+        }
+    }
+
+    private void deleteOriginalFile(Uri uri) {
+        try {
+            DocumentFile doc = DocumentFile.fromSingleUri(this, uri);
+            if (doc != null && doc.canWrite() && doc.delete()) {
+                Toast.makeText(this, "Original file deleted", Toast.LENGTH_SHORT).show();
+            } else {
+                Toast.makeText(this, "Couldn't delete original file", Toast.LENGTH_SHORT).show();
+            }
+        } catch (Exception e) {
+            Log.e("VaultLite", "Deletion failed", e);
         }
     }
 
