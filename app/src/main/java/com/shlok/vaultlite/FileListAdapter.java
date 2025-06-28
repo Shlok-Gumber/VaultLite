@@ -19,7 +19,7 @@ public class FileListAdapter extends ArrayAdapter<String> {
     public interface FileActionListener {
         void onDecryptClick(String fileName);
         void onDeleteClick(String fileName);  // 👈 Add this
-       // void onModifyClick(String fileName);
+        void onModifyClick(String fileName);
         void onShareClick(String fileName);
         void onViewClick(String fileName);
     }
@@ -54,10 +54,10 @@ public class FileListAdapter extends ArrayAdapter<String> {
                 } else if (item.getItemId() == R.id.action_delete) {
                     listener.onDeleteClick(fileName);
                     return true;
-                } // else if (item.getItemId() == R.id.action_modify_decrypt) {
-//                    listener.onModifyClick(fileName);
-//                    return true;
-//                }
+                } else if (item.getItemId() == R.id.action_modify_decrypt) {
+                    listener.onModifyClick(fileName);
+                    return true;
+                }
                 else if (item.getItemId() == R.id.action_view) {
                     listener.onViewClick(fileName);
                     return true;

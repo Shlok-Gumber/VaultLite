@@ -9,4 +9,8 @@
         name="decrypted"
         path="Download/VaultLiteDecrypted/" />
 
+    <external-path
+        name="vaultlite_modify"
+        path="Download/VaultLiteModify/" />
+
 </paths>

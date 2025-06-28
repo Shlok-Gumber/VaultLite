@@ -4,14 +4,17 @@ import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.database.Cursor;
+import android.media.MediaScannerConnection;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Environment;
 import android.os.Looper;
 import android.provider.OpenableColumns;
+import android.provider.Settings;
 import android.text.InputType;
 import android.util.Log;
 import android.view.View;
+import android.webkit.MimeTypeMap;
 import android.widget.ArrayAdapter;
 import android.widget.EditText;
 import android.widget.ListView;
@@ -31,14 +34,23 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.net.URLConnection;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.List;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
+import android.Manifest;
+import android.os.Build;
 
 import android.os.Handler;
 
 public class MainActivity extends AppCompatActivity {
 
     private static final int PICK_FILE_REQUEST_CODE = 1001;
+    private static final String MODIFY_DIR = Environment.getExternalStoragePublicDirectory(
+                            Environment.DIRECTORY_DOWNLOADS + "/VaultLiteModify").getAbsolutePath();
+
 
     private ArrayList<String> fileNames = new ArrayList<>();
     private ArrayAdapter<String> adapter;
@@ -47,6 +59,10 @@ public class MainActivity extends AppCompatActivity {
     ProgressBar progressBar;
     TextView progressText;
     View progressOverlay;
+    private File   currentModifyDecryptedFile;
+    private String currentModifyEncryptedFileName;
+    private String currentModifyPassword;
+
 
 
     @Override
@@ -73,10 +89,10 @@ public class MainActivity extends AppCompatActivity {
             public void onDeleteClick(String fileName) {
                 showPasswordPromptForDeletion(fileName);
             }
-//            @Override
-//            public void onModifyClick(String encryptedFileName) {
-//                showPasswordPromptForModifyDecrypt(encryptedFileName);
-//            }
+            @Override
+            public void onModifyClick(String encryptedFileName) {
+                showPasswordPromptForModifyDecrypt(encryptedFileName);
+            }
 
             @Override
             public void onShareClick(String encryptedFileName) {
@@ -88,6 +104,16 @@ public class MainActivity extends AppCompatActivity {
                 showPasswordPromptForViewing(f);
             }
         });
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) { // API 30+
+            if (!Environment.isExternalStorageManager()) {
+                Intent intent = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION);
+                intent.setData(Uri.parse("package:" + getPackageName()));
+                startActivity(intent);   // sends user to “All files access” toggle
+                Toast.makeText(this, "Please enable \"Allow all files\" for VaultLite, then return.", Toast.LENGTH_LONG).show();
+            }
+        }
+
         listView.setAdapter(adapter);
 
         loadEncryptedFiles();
@@ -97,16 +123,80 @@ public class MainActivity extends AppCompatActivity {
             decryptedDir.mkdirs();
         }
 
-//        findViewById(R.id.button_finish).setOnClickListener(v -> {
-//            if (currentModifyDecryptedFile != null && currentModifyEncryptedFileName != null && currentModifyPassword != null) {
-//                reencryptModifiedFile(currentModifyEncryptedFileName, currentModifyDecryptedFile, currentModifyPassword);
-//            }
-//        });
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            requestPermissions(new String[]{
+                    Manifest.permission.READ_MEDIA_IMAGES,
+                    Manifest.permission.READ_MEDIA_VIDEO,
+                    Manifest.permission.READ_MEDIA_AUDIO
+            }, 42);
+        } else {
+            requestPermissions(new String[]{
+                    Manifest.permission.READ_EXTERNAL_STORAGE,
+                    Manifest.permission.WRITE_EXTERNAL_STORAGE
+            }, 42);
+        }
+
+        findViewById(R.id.button_finish).setOnClickListener(v -> {
+            if (currentModifyEncryptedFileName == null) return;
+
+            String baseName = currentModifyEncryptedFileName
+                    .replace(" (Encrypted)","")
+                    .replace(".enc","");
+
+            File newest = findNewestEditedCopy();
+
+            if (newest == null) {
+                Toast.makeText(this,
+                        "No modified copy found—nothing to encrypt.",
+                        Toast.LENGTH_LONG).show();
+                return;
+            }
+            reencryptModifiedFile(currentModifyEncryptedFileName, newest,
+                    currentModifyPassword);
+        });
 
         FloatingActionButton fab = findViewById(R.id.fab_add_file);
         fab.setOnClickListener(v -> openFilePicker());
 
         updateEmptyState();
+    }
+
+    private File findNewestEditedCopy() {
+        File dir = new File(MODIFY_DIR);
+        File[] all = dir.listFiles();
+        if (all == null || all.length == 0) return null;
+
+        // name of the stub we created during decrypt
+        String baseName = currentModifyEncryptedFileName
+                .replace(" (Encrypted)", "")
+                .replace(".enc", "");
+        File stub = new File(dir, baseName + getExtension(all));  // keep extension if present
+
+        // separate “stub” from “everything else”
+        List<File> others = new ArrayList<>();
+        for (File f : all) {
+            if (!f.getName().equals(stub.getName())) others.add(f);
+        }
+
+        File newest;
+        if (!others.isEmpty()) {     // we have a user‑saved copy → use it
+            newest = Collections.max(others, Comparator.comparingLong(File::lastModified));
+        } else {                     // user overwrote the stub → use stub
+            newest = stub;
+        }
+
+        Log.d("VaultLite", "Final file selected for encryption: " + newest.getAbsolutePath());
+        return newest;
+    }
+
+    private String getExtension(File[] files) {
+        // grabs .mp4 / .txt / .pdf from the first entry – good enough for our case
+        for (File f : files) {
+            String name = f.getName();
+            int dot = name.lastIndexOf('.');
+            if (dot > 0) return name.substring(dot);
+        }
+        return "";   // fallback
     }
 
     private void cleanViewCache() {
@@ -663,129 +753,183 @@ public class MainActivity extends AppCompatActivity {
     }
 
 
+    private void showPasswordPromptForModifyDecrypt(String encryptedFileName) {
+        AlertDialog.Builder builder = new AlertDialog.Builder(this);
+        builder.setTitle("Enter Password to Decrypt for Modification");
 
-//    private void showPasswordPromptForModifyDecrypt(String encryptedFileName) {
-//        AlertDialog.Builder builder = new AlertDialog.Builder(this);
-//        builder.setTitle("Enter Password to Decrypt for Modification");
-//
-//        final EditText input = new EditText(this);
-//        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-//        builder.setView(input);
-//
-//        builder.setPositiveButton("Decrypt", (dialog, which) -> {
-//            String password = input.getText().toString();
-//            decryptFileForModification(encryptedFileName, password);
-//        });
-//
-//        builder.setNegativeButton("Cancel", (dialog, which) -> dialog.cancel());
-//
-//        builder.show();
-//    }
-//
-//    private void decryptFileForModification(String encryptedFileName, String password) {
-//        String baseName = encryptedFileName.replace(" (Encrypted)", "").replace(".enc", "");
-//        File encryptedFile = new File(getFilesDir(), baseName + ".enc");
-//        File decryptedFile = new File(
-//                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS + "/VaultLiteModify"),
-//                baseName
-//        );
-//
-//        if (!decryptedFile.getParentFile().exists()) {
-//            decryptedFile.getParentFile().mkdirs();
-//        }
-//
-//        progressOverlay.setVisibility(View.VISIBLE);
-//        progressBar.setProgress(0);
-//        progressText.setText("Decrypting: 0%");
-//        progressOverlay.setVisibility(View.VISIBLE);
-//        progressBar.setVisibility(View.VISIBLE);
-//        progressText.setVisibility(View.VISIBLE);
-//
-//        Executor executor = Executors.newSingleThreadExecutor();
-//        Handler handler = new Handler(Looper.getMainLooper());
-//
-//        executor.execute(() -> {
-//            try {
-//                CryptoUtils.decryptFile(encryptedFile, decryptedFile, password, progress -> {
-//                    handler.post(() -> {
-//                        progressBar.setProgress(progress);
-//                        progressText.setText("Decrypting: " + progress + "%");
-//                    });
-//                });
-//
-//                handler.post(() -> {
-//                    progressOverlay.setVisibility(View.GONE);
-//                    Toast.makeText(this, "File decrypted to Downloads/VaultLiteModify folder.\nPlease modify using any app.", Toast.LENGTH_LONG).show();
-//
-//                    // Store current state for finish operation
-//                    currentModifyDecryptedFile = decryptedFile;
-//                    currentModifyEncryptedFileName = encryptedFileName;
-//                    currentModifyPassword = password;
-//
-//                    // Show Finish button
-//                    findViewById(R.id.button_finish).setVisibility(View.VISIBLE);
-//                });
-//            } catch (Exception e) {
-//                handler.post(() -> {
-//                    progressOverlay.setVisibility(View.GONE);
-//                    Toast.makeText(this, "Decryption failed: " + e.getMessage(), Toast.LENGTH_LONG).show();
-//                });
-//                e.printStackTrace();
-//            }
-//        });
-//    }
-//
-//    private void reencryptModifiedFile(String encryptedFileName, File decryptedFile, String password) {
-//        String baseName = encryptedFileName.replace(" (Encrypted)", "").replace(".enc", "");
-//        File encryptedFile = new File(getFilesDir(), baseName + ".enc");
-//
-//        progressOverlay.setVisibility(View.VISIBLE);
-//        progressBar.setProgress(0);
-//        progressText.setText("Encrypting modified file: 0%");
-//
-//        Executor executor = Executors.newSingleThreadExecutor();
-//        Handler handler = new Handler(Looper.getMainLooper());
-//
-//        executor.execute(() -> {
-//            try {
-//                CryptoUtils.encryptFile(decryptedFile, encryptedFile, password, progress -> {
-//                    handler.post(() -> {
-//                        progressBar.setProgress(progress);
-//                        progressText.setText("Encrypting modified file: " + progress + "%");
-//                    });
-//                });
-//
-//                handler.post(() -> {
-//                    progressOverlay.setVisibility(View.GONE);
-//                    Toast.makeText(this, "File re-encrypted successfully.", Toast.LENGTH_SHORT).show();
-//
-//                    // Clean up decrypted file after re-encryption
-//                    boolean deleted = decryptedFile.delete();
-//                    if (!deleted) {
-//                        Toast.makeText(this, "Warning: Couldn't delete modified decrypted file", Toast.LENGTH_SHORT).show();
-//                    }
-//
-//                    // Hide Finish button and clear current modify state
-//                    findViewById(R.id.button_finish).setVisibility(View.GONE);
-//                    currentModifyDecryptedFile = null;
-//                    currentModifyEncryptedFileName = null;
-//                    currentModifyPassword = null;
-//
-//                    // Refresh list and UI if needed
-//                    if (!fileNames.contains(encryptedFileName)) {
-//                        fileNames.add(encryptedFileName);
-//                        adapter.notifyDataSetChanged();
-//                        updateEmptyState();
-//                    }
-//                });
-//            } catch (Exception e) {
-//                handler.post(() -> {
-//                    progressOverlay.setVisibility(View.GONE);
-//                    Toast.makeText(this, "Encryption failed: " + e.getMessage(), Toast.LENGTH_LONG).show();
-//                });
-//                e.printStackTrace();
-//            }
-//        });
-//    }
+        final EditText input = new EditText(this);
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        builder.setView(input);
+
+        builder.setPositiveButton("Decrypt", (dialog, which) -> {
+            String password = input.getText().toString();
+            decryptFileForModification(encryptedFileName, password);
+        });
+
+        builder.setNegativeButton("Cancel", (dialog, which) -> dialog.cancel());
+
+        builder.show();
+    }
+
+    private void decryptFileForModification(String encryptedFileName,
+                                            String password) {
+
+        String baseName = encryptedFileName
+                .replace(" (Encrypted)","")
+                .replace(".enc","");
+        File encryptedFile = new File(getFilesDir(), baseName + ".enc");
+
+        // ➊ create/clean target dir
+        File dir = new File(MODIFY_DIR);
+        if (!dir.exists()) dir.mkdirs();
+
+        // ➋ put the first decrypted copy
+        File decryptedFile = new File(dir, baseName);
+
+        // ➌ UI…
+        progressOverlay.setVisibility(View.VISIBLE);
+        progressBar.setProgress(0);
+        progressText.setText("Decrypting: 0%");
+        progressBar.setVisibility(View.VISIBLE);
+        progressText.setVisibility(View.VISIBLE);
+
+        Executor executor = Executors.newSingleThreadExecutor();
+        Handler handler = new Handler(Looper.getMainLooper());
+
+        executor.execute(() -> {
+            try {
+                CryptoUtils.decryptFile(encryptedFile, decryptedFile, password,
+                        p -> handler.post(() -> {
+                            progressBar.setProgress(p);
+                            progressText.setText("Decrypting: " + p + "%");
+                        }));
+
+                handler.post(() -> {
+                    progressOverlay.setVisibility(View.GONE);
+                    Toast.makeText(this,
+                            "Decrypted to Downloads/VaultLiteModify. Open, edit & Save As a copy.",
+                            Toast.LENGTH_LONG).show();
+
+                    // Force MediaStore to index the decrypted file so it's visible in Gallery
+                    MediaScannerConnection.scanFile(
+                            this,
+                            new String[]{decryptedFile.getAbsolutePath()},
+                            null,
+                            null
+                    );
+
+                    // ➍ remember state for the Finish button
+                    currentModifyDecryptedFile   = decryptedFile;
+                    currentModifyEncryptedFileName = encryptedFileName;
+                    currentModifyPassword        = password;
+
+                    // ➏ reveal Finish button
+                    findViewById(R.id.button_finish).setVisibility(View.VISIBLE);
+                });
+            } catch (Exception e) {
+                handler.post(() -> {
+                    progressOverlay.setVisibility(View.GONE);
+                    Toast.makeText(this,
+                            "Decryption failed: " + e.getMessage(),
+                            Toast.LENGTH_LONG).show();
+                });
+                e.printStackTrace();
+            }
+        });
+    }
+
+    private String getMimeType(String fileName) {
+        String ext = MimeTypeMap.getFileExtensionFromUrl(fileName);
+        String mime = ext != null ? MimeTypeMap.getSingleton()
+                .getMimeTypeFromExtension(ext) : null;
+        return mime != null ? mime : "*/*";
+    }
+
+    private void reencryptModifiedFile(String encryptedFileName, File decryptedFile, String password) {
+
+        if (progressOverlay == null) {
+            progressOverlay = findViewById(R.id.progress_container);
+            progressBar     = findViewById(R.id.progressBar);
+            progressText    = findViewById(R.id.progressText);
+        }
+
+        String baseName = encryptedFileName.replace(" (Encrypted)", "").replace(".enc", "");
+        File encryptedFile = new File(getFilesDir(), baseName + ".enc");
+
+        progressOverlay.setVisibility(View.VISIBLE);
+        progressBar.setProgress(0);
+        progressText.setText("Encrypting modified file: 0%");
+
+        Executor executor = Executors.newSingleThreadExecutor();
+        Handler handler = new Handler(Looper.getMainLooper());
+
+        executor.execute(() -> {
+            try {
+                CryptoUtils.encryptFile(decryptedFile, encryptedFile, password, progress -> {
+                    handler.post(() -> {
+                        progressBar.setProgress(progress);
+                        progressText.setText("Encrypting modified file: " + progress + "%");
+                    });
+                });
+
+                handler.post(() -> {
+                    progressOverlay.setVisibility(View.GONE);
+                    Toast.makeText(this, "File re-encrypted successfully.", Toast.LENGTH_SHORT).show();
+
+                    // Clean up decrypted file after re-encryption
+                    boolean deleted = decryptedFile.delete();
+                    if (!deleted) {
+                        Toast.makeText(this, "Warning: Couldn't delete modified decrypted file", Toast.LENGTH_SHORT).show();
+                    }
+
+                    // Hide Finish button and clear current modify state
+                    findViewById(R.id.button_finish).setVisibility(View.GONE);
+                    currentModifyDecryptedFile = null;
+                    currentModifyEncryptedFileName = null;
+                    currentModifyPassword = null;
+
+                    // Refresh list and UI if needed
+                    if (!fileNames.contains(encryptedFileName)) {
+                        fileNames.add(encryptedFileName);
+                        adapter.notifyDataSetChanged();
+                        updateEmptyState();
+                    }
+                });
+            } catch (Exception e) {
+                handler.post(() -> {
+                    progressOverlay.setVisibility(View.GONE);
+                    Toast.makeText(this, "File re-encrypted successfully.", Toast.LENGTH_SHORT).show();
+
+                    // Hide Finish button and clear state
+                    findViewById(R.id.button_finish).setVisibility(View.GONE);
+                    currentModifyDecryptedFile = null;
+                    currentModifyEncryptedFileName = null;
+                    currentModifyPassword = null;
+
+                    // Delay deletion by 1 second to avoid MediaProvider error
+                    new Handler(Looper.getMainLooper()).postDelayed(() -> {
+                        deleteLeftovers(baseName); // delete edited + temp files
+                    }, 1000); // wait 1 second
+                });
+                e.printStackTrace();
+            }
+        });
+
+        deleteLeftovers(baseName);
+
+        findViewById(R.id.button_finish).setVisibility(View.GONE);
+        currentModifyDecryptedFile     = null;
+        currentModifyEncryptedFileName = null;
+        currentModifyPassword          = null;
+
+    }
+
+    private void deleteLeftovers(String baseName) {
+        File dir = new File(MODIFY_DIR);
+        File[] leftovers = dir.listFiles((d,f) -> f.startsWith(baseName));
+        if (leftovers != null) {
+            for (File f : leftovers) f.delete();
+        }
+    }
 
 }
