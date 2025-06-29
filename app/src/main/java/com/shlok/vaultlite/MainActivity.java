@@ -79,9 +79,6 @@ public class MainActivity extends AppCompatActivity {
         progressText = findViewById(R.id.progressText);
         progressOverlay = findViewById(R.id.progress_container);
 
-        cleanViewCache();
-
-
         adapter = new FileListAdapter(this, fileNames, new FileListAdapter.FileActionListener() {
             @Override
             public void onDecryptClick(String fileName) {
@@ -164,6 +161,11 @@ public class MainActivity extends AppCompatActivity {
         updateEmptyState();
     }
 
+    protected void onStop() {
+        super.onStop();
+        wipeCache();
+    }
+
     private File findNewestEditedCopy() {
         File dir = new File(MODIFY_DIR);
         File[] all = dir.listFiles();
@@ -202,9 +204,25 @@ public class MainActivity extends AppCompatActivity {
         return "";   // fallback
     }
 
-    private void cleanViewCache() {
-        File dir = new File(getCacheDir(), "view");
-        if (dir.exists()) for (File f : dir.listFiles()) f.delete();
+    private void wipeCache() {
+        File cacheDir = getCacheDir();          // /data/data/your.pkg/cache
+        if (cacheDir != null && cacheDir.isDirectory()) {
+            for (File f : cacheDir.listFiles()) {
+                deleteRecursive(f);             // handles files *and* folders
+            }
+        }
+    }
+
+    private void deleteRecursive(File f) {
+        if (f == null || !f.exists()) return;
+
+        if (f.isDirectory()) {
+            File[] kids = f.listFiles();
+            if (kids != null) {
+                for (File child : kids) deleteRecursive(child);
+            }
+        }
+        f.delete();                             // last step: remove file OR empty dir
     }
 
     private void showPasswordPromptForViewing(String encryptedFileName) {
