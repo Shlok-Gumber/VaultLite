@@ -440,16 +440,47 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void showPasswordPrompt(Uri fileUri, String fileName) {
+        // 0. First, show warning dialog before password input
+        new AlertDialog.Builder(this)
+                .setTitle("Important Notice")
+                .setMessage("Once you encrypt this file with a password:\n\n" +
+                        "• The password will NOT be saved anywhere.\n" +
+                        "• If you forget it, the file CANNOT be recovered.\n" +
+                        "• Choose a strong password you’ll remember.\n\n" +
+                        "Proceed only if you understand this.")
+                .setPositiveButton("I Understand", (infoDialog, which) -> {
+                    // Now show the password input dialog
+                    showActualPasswordPrompt(fileUri, fileName);
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void showActualPasswordPrompt(Uri fileUri, String fileName) {
+        // 1. Inflate the custom password dialog view
+        View view = getLayoutInflater().inflate(R.layout.dialog_set_password, null);
+
+        EditText    pwdInput = view.findViewById(R.id.passwordInput);
+        ProgressBar bar      = view.findViewById(R.id.strengthBar);
+        TextView    label    = view.findViewById(R.id.strengthLabel);
+
+        // 2. Hook up password strength meter
+        PasswordStrengthMeter.attach(pwdInput, bar, label);
+
+        // 3. Create the dialog
         AlertDialog.Builder builder = new AlertDialog.Builder(this);
         builder.setTitle("Enter Password");
-
-        final EditText input = new EditText(this);
-        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        builder.setView(input);
+        builder.setView(view);
 
         builder.setPositiveButton("Next", (dialog, which) -> {
-            String password = input.getText().toString();
+            String password = pwdInput.getText().toString().trim();
 
+            if (password.isEmpty()) {
+                Toast.makeText(this, "Password cannot be empty.", Toast.LENGTH_SHORT).show();
+                return;
+            }
+
+            // 4. Ask about deleting original
             new AlertDialog.Builder(this)
                     .setTitle("Delete original file?")
                     .setMessage("Do you want to delete the original file after encryption?")
@@ -468,6 +499,7 @@ public class MainActivity extends AppCompatActivity {
         builder.setNegativeButton("Cancel", (d, w) -> d.cancel());
         builder.show();
     }
+
 
     private void loadEncryptedFiles() {
         File dir = getFilesDir();
