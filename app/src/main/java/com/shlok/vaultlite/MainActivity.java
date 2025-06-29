@@ -222,7 +222,6 @@ public class MainActivity extends AppCompatActivity {
 
     private void viewEncryptedFile(String encryptedDisplayName, String password) {
 
-        // ╔═ Prep source / target files
         String baseName = encryptedDisplayName
                 .replace(" (Encrypted)", "")
                 .replace(".enc", "");
@@ -249,7 +248,7 @@ public class MainActivity extends AppCompatActivity {
 
         executor.execute(() -> {
             try {
-                // ╔═ ⭐ REAL WORK — 4-arg decrypt with progress callback
+
                 CryptoUtils.decryptFile(encFile, tempFile, password, prog -> {
                     handler.post(() -> {
                         progressBar.setProgress(prog);
