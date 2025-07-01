@@ -103,6 +103,12 @@ public class MainActivity extends AppCompatActivity {
             public void onViewClick(String f) {
                 showPasswordPromptForViewing(f);
             }
+
+            @Override
+            public void onRenameClick(String fileName) {
+                showRenameDialog(fileName);
+            }
+
         });
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) { // API 30+
@@ -1014,5 +1020,84 @@ public class MainActivity extends AppCompatActivity {
             Log.e("VaultLite", "Deletion failed", e);
         }
     }
+
+    private void showRenameDialog(String displayName) {
+
+        // --------------------------------------------------------------
+        // 1️⃣  Map UI label ➜ real file name
+        //     UI label always ends with " (Encrypted)"
+        // --------------------------------------------------------------
+        final String suffix = " (Encrypted)";
+        if (!displayName.endsWith(suffix)) {
+            Toast.makeText(this, "Unrecognised item: " + displayName, Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        final String baseName      = displayName.substring(0, displayName.length() - suffix.length());
+        final String actualOldName = baseName + ".enc";
+
+        // --------------------------------------------------------------
+        // 2️⃣  Build dialog, pre‑filling just the base (no extension/flag)
+        // --------------------------------------------------------------
+        AlertDialog.Builder builder = new AlertDialog.Builder(this);
+        builder.setTitle("Rename file");
+
+        final EditText input = new EditText(this);
+        input.setInputType(InputType.TYPE_CLASS_TEXT);
+        input.setText(baseName);                       // user edits the plain name
+        builder.setView(input);
+
+        builder.setPositiveButton("OK", (d, which) -> {
+            String newBase = input.getText().toString().trim();
+
+            if (newBase.isEmpty()) {
+                Toast.makeText(this, "Name cannot be empty", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            if (!newBase.matches("^[\\w\\-. ]+$")) {   // simple safe‑char check
+                Toast.makeText(this, "Illegal characters in name", Toast.LENGTH_SHORT).show();
+                return;
+            }
+
+            // ----------------------------------------------------------
+            // 3️⃣  Rename inside the same folder (getFilesDir())
+            // ----------------------------------------------------------
+            File dir        = getFilesDir();                   // /data/data/…/files
+            File oldFile    = new File(dir, actualOldName);    // "mysecretfile.enc"
+            File newFile    = new File(dir, newBase + ".enc"); // "newname.enc"
+
+            if (!oldFile.exists()) {
+                Toast.makeText(this,
+                        "Original file not found:\n" + oldFile.getAbsolutePath(),
+                        Toast.LENGTH_LONG).show();
+                return;
+            }
+            if (newFile.exists()) {
+                Toast.makeText(this,
+                        "File with that name already exists", Toast.LENGTH_SHORT).show();
+                return;
+            }
+
+            if (oldFile.renameTo(newFile)) {
+                // --------------------------------------------------
+                // 4️⃣  Update the list label and refresh adapter
+                // --------------------------------------------------
+                String newDisplay = newBase + suffix;          // "newname (Encrypted)"
+                int idx = fileNames.indexOf(displayName);
+                if (idx != -1) {
+                    fileNames.set(idx, newDisplay);
+                    adapter.notifyDataSetChanged();
+                }
+                Toast.makeText(this, "Renamed successfully", Toast.LENGTH_SHORT).show();
+            } else {
+                Toast.makeText(this, "Rename failed", Toast.LENGTH_SHORT).show();
+            }
+        });
+
+        builder.setNegativeButton("Cancel", (d, w) -> d.dismiss());
+        builder.show();
+    }
+
+
 
 }

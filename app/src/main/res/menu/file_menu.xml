@@ -16,6 +16,11 @@
         android:icon="@android:drawable/ic_menu_edit" />
 
     <item
+        android:id="@+id/action_rename"
+        android:title="Rename"
+        android:icon="@android:drawable/ic_menu_info_details"/>
+
+    <item
         android:id="@+id/action_share"
         android:title="Share"
         android:icon="@android:drawable/ic_menu_share" />

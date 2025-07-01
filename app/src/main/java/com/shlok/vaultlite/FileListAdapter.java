@@ -22,6 +22,7 @@ public class FileListAdapter extends ArrayAdapter<String> {
         void onModifyClick(String fileName);
         void onShareClick(String fileName);
         void onViewClick(String fileName);
+        void onRenameClick(String fileName);
     }
 
     public FileListAdapter(Context context, ArrayList<String> fileNames, FileActionListener listener) {
@@ -64,6 +65,10 @@ public class FileListAdapter extends ArrayAdapter<String> {
                 }
                 else if (item.getItemId() == R.id.action_share) {
                     listener.onShareClick(fileName);
+                    return true;
+                }
+                else if (item.getItemId() == R.id.action_rename) {
+                    listener.onRenameClick(fileName);
                     return true;
                 }
                 return false;
