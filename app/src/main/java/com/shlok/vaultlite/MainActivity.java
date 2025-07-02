@@ -14,8 +14,11 @@ import android.provider.Settings;
 import android.text.InputType;
 import android.util.Log;
 import android.view.View;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.webkit.MimeTypeMap;
 import android.widget.ArrayAdapter;
+import android.widget.Button;
 import android.widget.EditText;
 import android.widget.ListView;
 import android.widget.ProgressBar;
@@ -73,98 +76,103 @@ public class MainActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
 
-        emptyText = findViewById(R.id.text_empty);
-        listView = findViewById(R.id.file_list_view);
-        progressBar = findViewById(R.id.progressBar);
-        progressText = findViewById(R.id.progressText);
-        progressOverlay = findViewById(R.id.progress_container);
+        emptyText      = findViewById(R.id.text_empty);
+        listView       = findViewById(R.id.file_list_view);
+        progressBar    = findViewById(R.id.progressBar);
+        progressText   = findViewById(R.id.progressText);
+        progressOverlay = findViewById(R.id.progress_overlay);
+
+        FloatingActionButton fab  = findViewById(R.id.fab_add_file);
+        Button featuresButton     = findViewById(R.id.btn_features);
+        Button finishButton       = findViewById(R.id.button_finish);
 
         adapter = new FileListAdapter(this, fileNames, new FileListAdapter.FileActionListener() {
-            @Override
-            public void onDecryptClick(String fileName) {
-                showPasswordPromptForDecryption(fileName);
-            }
-
-            @Override
-            public void onDeleteClick(String fileName) {
-                showPasswordPromptForDeletion(fileName);
-            }
-            @Override
-            public void onModifyClick(String encryptedFileName) {
-                showPasswordPromptForModifyDecrypt(encryptedFileName);
-            }
-
-            @Override
-            public void onShareClick(String encryptedFileName) {
-                showPasswordPromptForSharing(encryptedFileName);
-            }
-
-            @Override
-            public void onViewClick(String f) {
-                showPasswordPromptForViewing(f);
-            }
-
-            @Override
-            public void onRenameClick(String fileName) {
-                showRenameDialog(fileName);
-            }
-
+            @Override public void onDecryptClick(String f) { showPasswordPromptForDecryption(f); }
+            @Override public void onDeleteClick (String f) { showPasswordPromptForDeletion (f); }
+            @Override public void onModifyClick (String f) { showPasswordPromptForModifyDecrypt(f); }
+            @Override public void onShareClick  (String f) { showPasswordPromptForSharing (f); }
+            @Override public void onViewClick   (String f) { showPasswordPromptForViewing (f); }
+            @Override public void onRenameClick(String f) { showRenameDialog(f); }
         });
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) { // API 30+
-            if (!Environment.isExternalStorageManager()) {
-                Intent intent = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION);
-                intent.setData(Uri.parse("package:" + getPackageName()));
-                startActivity(intent);   // sends user to “All files access” toggle
-                Toast.makeText(this, "Please enable \"Allow all files\" for VaultLite, then return.", Toast.LENGTH_LONG).show();
-            }
-        }
-
         listView.setAdapter(adapter);
-
         loadEncryptedFiles();
 
-        File decryptedDir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "VaultLiteDecrypted");
-        if (!decryptedDir.exists()) {
-            decryptedDir.mkdirs();
+        // ---------- storage permissions (unchanged) ----------
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            if (!Environment.isExternalStorageManager()) {
+                Intent i = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION);
+                i.setData(Uri.parse("package:" + getPackageName()));
+                startActivity(i);
+                Toast.makeText(this,
+                        "Please enable \"Allow all files\" for VaultLite, then return.",
+                        Toast.LENGTH_LONG).show();
+            }
         }
-
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             requestPermissions(new String[]{
                     Manifest.permission.READ_MEDIA_IMAGES,
                     Manifest.permission.READ_MEDIA_VIDEO,
-                    Manifest.permission.READ_MEDIA_AUDIO
-            }, 42);
+                    Manifest.permission.READ_MEDIA_AUDIO}, 42);
         } else {
             requestPermissions(new String[]{
                     Manifest.permission.READ_EXTERNAL_STORAGE,
-                    Manifest.permission.WRITE_EXTERNAL_STORAGE
-            }, 42);
+                    Manifest.permission.WRITE_EXTERNAL_STORAGE}, 42);
         }
 
-        findViewById(R.id.button_finish).setOnClickListener(v -> {
+        fab.setOnClickListener(v -> openFilePicker());
+        hideSystemBars();
+
+
+        featuresButton.setOnClickListener(v ->
+                startActivity(new Intent(MainActivity.this, FeaturesActivity.class)));
+
+        finishButton.setOnClickListener(v -> {
             if (currentModifyEncryptedFileName == null) return;
 
             String baseName = currentModifyEncryptedFileName
-                    .replace(" (Encrypted)","")
-                    .replace(".enc","");
+                    .replace(" (Encrypted)", "")
+                    .replace(".enc", "");
 
             File newest = findNewestEditedCopy();
-
             if (newest == null) {
                 Toast.makeText(this,
                         "No modified copy found—nothing to encrypt.",
                         Toast.LENGTH_LONG).show();
                 return;
             }
-            reencryptModifiedFile(currentModifyEncryptedFileName, newest,
-                    currentModifyPassword);
+            reencryptModifiedFile(currentModifyEncryptedFileName, newest, currentModifyPassword);
         });
 
-        FloatingActionButton fab = findViewById(R.id.fab_add_file);
-        fab.setOnClickListener(v -> openFilePicker());
-
         updateEmptyState();
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) hideSystemBars();
+    }
+
+    private void hideSystemBars() {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            // API 30+
+            final WindowInsetsController controller =
+                    getWindow().getInsetsController();
+            if (controller != null) {
+                controller.hide(WindowInsets.Type.systemBars());
+                controller.setSystemBarsBehavior(
+                        WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            }
+        } else {
+            // API 19–29
+            final int flags =
+                    View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                            | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                            | View.SYSTEM_UI_FLAG_FULLSCREEN
+                            | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                            | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                            | View.SYSTEM_UI_FLAG_LAYOUT_STABLE;
+            getWindow().getDecorView().setSystemUiVisibility(flags);
+        }
     }
 
     protected void onStop() {
@@ -1023,10 +1031,6 @@ public class MainActivity extends AppCompatActivity {
 
     private void showRenameDialog(String displayName) {
 
-        // --------------------------------------------------------------
-        // 1️⃣  Map UI label ➜ real file name
-        //     UI label always ends with " (Encrypted)"
-        // --------------------------------------------------------------
         final String suffix = " (Encrypted)";
         if (!displayName.endsWith(suffix)) {
             Toast.makeText(this, "Unrecognised item: " + displayName, Toast.LENGTH_SHORT).show();
@@ -1036,15 +1040,12 @@ public class MainActivity extends AppCompatActivity {
         final String baseName      = displayName.substring(0, displayName.length() - suffix.length());
         final String actualOldName = baseName + ".enc";
 
-        // --------------------------------------------------------------
-        // 2️⃣  Build dialog, pre‑filling just the base (no extension/flag)
-        // --------------------------------------------------------------
         AlertDialog.Builder builder = new AlertDialog.Builder(this);
         builder.setTitle("Rename file");
 
         final EditText input = new EditText(this);
         input.setInputType(InputType.TYPE_CLASS_TEXT);
-        input.setText(baseName);                       // user edits the plain name
+        input.setText(baseName);
         builder.setView(input);
 
         builder.setPositiveButton("OK", (d, which) -> {
@@ -1059,9 +1060,6 @@ public class MainActivity extends AppCompatActivity {
                 return;
             }
 
-            // ----------------------------------------------------------
-            // 3️⃣  Rename inside the same folder (getFilesDir())
-            // ----------------------------------------------------------
             File dir        = getFilesDir();                   // /data/data/…/files
             File oldFile    = new File(dir, actualOldName);    // "mysecretfile.enc"
             File newFile    = new File(dir, newBase + ".enc"); // "newname.enc"
@@ -1079,10 +1077,8 @@ public class MainActivity extends AppCompatActivity {
             }
 
             if (oldFile.renameTo(newFile)) {
-                // --------------------------------------------------
-                // 4️⃣  Update the list label and refresh adapter
-                // --------------------------------------------------
-                String newDisplay = newBase + suffix;          // "newname (Encrypted)"
+
+                String newDisplay = newBase + suffix;
                 int idx = fileNames.indexOf(displayName);
                 if (idx != -1) {
                     fileNames.set(idx, newDisplay);
@@ -1097,7 +1093,4 @@ public class MainActivity extends AppCompatActivity {
         builder.setNegativeButton("Cancel", (d, w) -> d.dismiss());
         builder.show();
     }
-
-
-
 }
