@@ -3,12 +3,15 @@ package com.shlok.vaultlite;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.database.Cursor;
 import android.media.MediaScannerConnection;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Environment;
 import android.os.Looper;
+import android.provider.MediaStore;
 import android.provider.OpenableColumns;
 import android.provider.Settings;
 import android.text.InputType;
@@ -28,6 +31,8 @@ import android.widget.Toast;
 
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.cardview.widget.CardView;
+import androidx.core.app.ActivityCompat;
+import androidx.core.content.ContextCompat;
 import androidx.core.content.FileProvider;
 import androidx.documentfile.provider.DocumentFile;
 
@@ -56,6 +61,11 @@ public class MainActivity extends AppCompatActivity {
     private static final String MODIFY_DIR = Environment.getExternalStoragePublicDirectory(
                             Environment.DIRECTORY_DOWNLOADS + "/VaultLiteModify").getAbsolutePath();
     private volatile boolean deleteOriginalRequested = false;
+    private static final int FEATURE_PICK_FILE_CODE   = 42;
+    private static final int CAPTURE_PHOTO_REQUEST    = 43;
+    private File tempCameraFile;
+    private static final int CAPTURE_PHOTO_REQUEST_CODE = 43;
+    private File tempCapturedPhotoFile;
 
 
 
@@ -69,6 +79,7 @@ public class MainActivity extends AppCompatActivity {
     private File   currentModifyDecryptedFile;
     private String currentModifyEncryptedFileName;
     private String currentModifyPassword;
+    private static final int REQ_CAMERA_PERM = 99;
 
 
 
@@ -81,6 +92,13 @@ public class MainActivity extends AppCompatActivity {
                 WindowManager.LayoutParams.FLAG_SECURE,
                 WindowManager.LayoutParams.FLAG_SECURE);
 
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
+                != PackageManager.PERMISSION_GRANTED) {
+            ActivityCompat.requestPermissions(this,
+                    new String[]{Manifest.permission.CAMERA}, REQ_CAMERA_PERM);
+        }
+
+        initFab();
 
         emptyText      = findViewById(R.id.text_empty);
         listView       = findViewById(R.id.file_list_view);
@@ -125,7 +143,6 @@ public class MainActivity extends AppCompatActivity {
                     Manifest.permission.WRITE_EXTERNAL_STORAGE}, 42);
         }
 
-        fab.setOnClickListener(v -> openFilePicker());
         hideSystemBars();
 
 
@@ -373,22 +390,36 @@ public class MainActivity extends AppCompatActivity {
 
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        Log.d("VAULT_DBG", "req=" + requestCode + " res=" + resultCode);
         super.onActivityResult(requestCode, resultCode, data);
 
-        if (requestCode == PICK_FILE_REQUEST_CODE && resultCode == RESULT_OK && data != null) {
+        if ((requestCode == PICK_FILE_REQUEST_CODE || requestCode == FEATURE_PICK_FILE_CODE)
+                && resultCode == RESULT_OK && data != null) {
+
             Uri uri = data.getData();
             if (uri != null) {
-                getContentResolver().takePersistableUriPermission(uri,
-                        Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                getContentResolver().takePersistableUriPermission(
+                        uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
 
                 String fileName = getFileNameFromUri(uri);
-
                 if (fileName != null && !fileName.trim().isEmpty()) {
-                    showPasswordPrompt(uri, fileName);
+                    showPasswordPrompt(uri, fileName, false);
                 }
             }
         }
+
+        else if (requestCode == CAPTURE_PHOTO_REQUEST && resultCode == RESULT_OK) {
+            if (tempCameraFile != null && tempCameraFile.exists()) {
+                Uri photoUri = FileProvider.getUriForFile(
+                        this, getPackageName() + ".provider", tempCameraFile);
+                showPasswordPrompt(photoUri, tempCameraFile.getName(), true);
+            } else {
+                Toast.makeText(this, "Failed to capture photo", Toast.LENGTH_SHORT).show();
+            }
+        }
     }
+
+
 
     private String getFileNameFromUri(Uri uri) {
         String result = null;
@@ -486,7 +517,7 @@ public class MainActivity extends AppCompatActivity {
 
                     if (deleteOriginalRequested) {
                         deleteOriginalFile(uri);
-                        deleteOriginalRequested = false;   // reset for next run
+                        deleteOriginalRequested = false;
                     }
 
                 });
@@ -501,7 +532,7 @@ public class MainActivity extends AppCompatActivity {
         });
     }
 
-    private void showPasswordPrompt(Uri fileUri, String fileName) {
+    private void showPasswordPrompt(Uri fileUri, String fileName, boolean isCameraCapture) {
         // 0. First, show warning dialog before password input
         new AlertDialog.Builder(this)
                 .setTitle("Important Notice")
@@ -511,14 +542,17 @@ public class MainActivity extends AppCompatActivity {
                         "• Choose a strong password you’ll remember.\n\n" +
                         "Proceed only if you understand this.")
                 .setPositiveButton("I Understand", (infoDialog, which) -> {
-                    // Now show the password input dialog
-                    showActualPasswordPrompt(fileUri, fileName);
+
+                    if(!isCameraCapture)
+                        showActualPasswordPrompt(fileUri, fileName, false);
+                    else
+                        showActualPasswordPrompt(fileUri, fileName, true);
                 })
                 .setNegativeButton("Cancel", null)
                 .show();
     }
 
-    private void showActualPasswordPrompt(Uri fileUri, String fileName) {
+    private void showActualPasswordPrompt(Uri fileUri, String fileName, boolean isCameraCapture) {
         // 1. Inflate the custom password dialog view
         View view = getLayoutInflater().inflate(R.layout.dialog_set_password, null);
 
@@ -530,9 +564,9 @@ public class MainActivity extends AppCompatActivity {
         PasswordStrengthMeter.attach(pwdInput, bar, label);
 
         // 3. Create the dialog
-        AlertDialog.Builder builder = new AlertDialog.Builder(this);
-        builder.setTitle("Enter Password");
-        builder.setView(view);
+        AlertDialog.Builder builder = new AlertDialog.Builder(this)
+                .setTitle("Enter Password")
+                .setView(view);
 
         builder.setPositiveButton("Next", (dialog, which) -> {
             String password = pwdInput.getText().toString().trim();
@@ -542,20 +576,26 @@ public class MainActivity extends AppCompatActivity {
                 return;
             }
 
-            // 4. Ask about deleting original
-            new AlertDialog.Builder(this)
-                    .setTitle("Delete original file?")
-                    .setMessage("Do you want to delete the original file after encryption?")
-                    .setPositiveButton("Yes, delete", (d2, w2) -> {
-                        deleteOriginalRequested = true;
-                        encryptSelectedFile(fileUri, fileName, password);
-                    })
-                    .setNegativeButton("No, keep it", (d2, w2) -> {
-                        deleteOriginalRequested = false;
-                        encryptSelectedFile(fileUri, fileName, password);
-                    })
-                    .setCancelable(false)
-                    .show();
+            if (isCameraCapture) {
+
+                deleteOriginalRequested = false;
+                encryptSelectedFile(fileUri, fileName, password);
+            } else {
+
+                new AlertDialog.Builder(this)
+                        .setTitle("Delete original file?")
+                        .setMessage("Do you want to delete the original file after encryption?")
+                        .setPositiveButton("Yes, delete", (d2, w2) -> {
+                            deleteOriginalRequested = true;
+                            encryptSelectedFile(fileUri, fileName, password);
+                        })
+                        .setNegativeButton("No, keep it", (d2, w2) -> {
+                            deleteOriginalRequested = false;
+                            encryptSelectedFile(fileUri, fileName, password);
+                        })
+                        .setCancelable(false)
+                        .show();
+            }
         });
 
         builder.setNegativeButton("Cancel", (d, w) -> d.cancel());
@@ -1140,5 +1180,46 @@ public class MainActivity extends AppCompatActivity {
 
         builder.setNegativeButton("Cancel", (d, w) -> d.dismiss());
         builder.show();
+    }
+
+    private void initFab() {
+        FloatingActionButton fab = findViewById(R.id.fab_add_file);
+        fab.setOnClickListener(v -> {
+            String[] opts = {"Import from device", "Take photo"};
+            new AlertDialog.Builder(this)
+                    .setTitle("Add file")
+                    .setItems(opts, (d, which) -> {
+                        if (which == 0) openFilePicker();     // existing method
+                        else if (which == 1) openCamera();
+                    }).show();
+        });
+    }
+
+    private void openCamera() {
+        File dir = new File(getExternalFilesDir(Environment.DIRECTORY_PICTURES), "camera");
+        if (!dir.exists()) dir.mkdirs();
+
+        tempCameraFile = new File(dir, "IMG_" + System.currentTimeMillis() + ".jpg");
+
+        Uri uri = FileProvider.getUriForFile(
+                this, getPackageName() + ".provider", tempCameraFile);
+
+        Intent cam = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
+        cam.putExtra(MediaStore.EXTRA_OUTPUT, uri);
+        cam.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+
+        // Grant URI to all camera packages
+        for (ResolveInfo ri : getPackageManager()
+                .queryIntentActivities(cam, PackageManager.MATCH_DEFAULT_ONLY)) {
+            grantUriPermission(ri.activityInfo.packageName, uri,
+                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        }
+
+        if (cam.resolveActivity(getPackageManager()) != null) {
+            startActivityForResult(cam, CAPTURE_PHOTO_REQUEST);
+        } else {
+            Toast.makeText(this, "No camera app found", Toast.LENGTH_SHORT).show();
+        }
     }
 }

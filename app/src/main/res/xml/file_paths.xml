@@ -13,4 +13,10 @@
         name="vaultlite_modify"
         path="Download/VaultLiteModify/" />
 
+    <cache-path
+        name="camera_cache"
+        path="camera/" />
+
+    <external-files-path name="camera_ext" path="Pictures/"/>
+
 </paths>
