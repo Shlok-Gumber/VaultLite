@@ -115,7 +115,6 @@
         android:id="@+id/bottom_feature_bar"
         android:layout_width="0dp"
         android:layout_height="72dp"
-        android:background="#DDDDDD"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintEnd_toEndOf="parent">

@@ -20,7 +20,10 @@
         android:requestLegacyExternalStorage="true">
 
         <activity android:name=".FeaturesActivity" android:exported="false" />
-    <activity android:name=".MainActivity"
+        <activity android:name=".DecoySetupActivity" android:exported="false"/>
+        <activity android:name=".DecoyPasswordActivity" android:exported="false"/>
+
+        <activity android:name=".MainActivity"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>

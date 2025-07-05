@@ -1,10 +1,13 @@
 package com.shlok.vaultlite;
 
+import android.app.AlertDialog;
+import android.content.Intent;
 import android.os.Bundle;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.widget.Button;
+import android.widget.ImageView;
 import android.widget.Toast;
 import androidx.appcompat.app.AppCompatActivity;
 
@@ -17,12 +20,22 @@ public class FeaturesActivity extends AppCompatActivity {
 
         hideSystemBars();
 
-
         Button decoyBtn = findViewById(R.id.btn_decoy_mode);
         decoyBtn.setOnClickListener(v ->
-                Toast.makeText(this,
-                        "Decoy Mode coming soon!",
-                        Toast.LENGTH_SHORT).show());
+                startActivity(new Intent(this, DecoySetupActivity.class)));
+
+        ImageView infoIcon = findViewById(R.id.info_decoy_mode);
+        infoIcon.setOnClickListener(v -> {
+            new AlertDialog.Builder(this)
+                    .setTitle("About Decoy Mode")
+                    .setMessage("Decoy Mode lets you assign a fake password to an encrypted file. "
+                            + "When this password is entered, a dummy file is shown instead of the real one. "
+                            + "Useful for privacy in sensitive situations.")
+                    .setPositiveButton("OK", null)
+                    .show();
+        });
+
+
     }
 
     @Override

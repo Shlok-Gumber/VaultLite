@@ -264,6 +264,18 @@ public class MainActivity extends AppCompatActivity {
 
         File tempFile = new File(tempDir, baseName);   // same extension as original
 
+        String decoyKey = baseName + ".enc";
+
+        Uri decoy = DecoyManager.getDecoyFileIfMatch(
+                this,
+                decoyKey,
+                password);
+
+        if (decoy != null) {
+            openFileUri(decoy);
+            return;
+        }
+
         CardView  progressContainer = findViewById(R.id.progress_container);
         ProgressBar progressBar     = findViewById(R.id.progressBar);
         TextView  progressText      = findViewById(R.id.progressText);
@@ -339,6 +351,18 @@ public class MainActivity extends AppCompatActivity {
         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         intent.addFlags(Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
         startActivityForResult(intent, PICK_FILE_REQUEST_CODE);
+    }
+
+    private void openFileUri(Uri uri) {
+        Intent intent = new Intent(Intent.ACTION_VIEW)
+                .setData(uri)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+
+        try {
+            startActivity(Intent.createChooser(intent, "Open with"));
+        } catch (ActivityNotFoundException e) {
+            Toast.makeText(this, "No app can open this file", Toast.LENGTH_SHORT).show();
+        }
     }
 
     @Override
@@ -1060,9 +1084,27 @@ public class MainActivity extends AppCompatActivity {
                 return;
             }
 
+            String oldExt = "";                                   // e.g. "jpg"
+            int dotPos = baseName.lastIndexOf('.');
+            if (dotPos != -1) oldExt = baseName.substring(dotPos + 1);   // keep "jpg" in "secret.jpg"
+
+            String typed = input.getText().toString().trim();     // what user typed
+
+            String newBaseWithExt;
+            if (typed.contains(".")) {
+                // user already included an extension like "holiday.png"
+                newBaseWithExt = typed;
+            } else if (!oldExt.isEmpty()) {
+                // user omitted extension → restore the old one
+                newBaseWithExt = typed + "." + oldExt;            // "secret" → "secret.jpg"
+            } else {
+                // no old extension at all
+                newBaseWithExt = typed;
+            }
+
             File dir        = getFilesDir();                   // /data/data/…/files
             File oldFile    = new File(dir, actualOldName);    // "mysecretfile.enc"
-            File newFile    = new File(dir, newBase + ".enc"); // "newname.enc"
+            File newFile = new File(dir, newBaseWithExt + ".enc");
 
             if (!oldFile.exists()) {
                 Toast.makeText(this,
@@ -1078,7 +1120,7 @@ public class MainActivity extends AppCompatActivity {
 
             if (oldFile.renameTo(newFile)) {
 
-                String newDisplay = newBase + suffix;
+                String newDisplay = newBaseWithExt + suffix;
                 int idx = fileNames.indexOf(displayName);
                 if (idx != -1) {
                     fileNames.set(idx, newDisplay);
