@@ -27,6 +27,7 @@
         <activity android:name=".FeaturesActivity" android:exported="false" />
         <activity android:name=".DecoySetupActivity" android:exported="false"/>
         <activity android:name=".DecoyPasswordActivity" android:exported="false"/>
+        <activity android:name=".EmergencySetupActivity" android:exported="false"/>
 
         <activity android:name=".MainActivity"
             android:exported="true">
@@ -48,6 +49,5 @@
         </provider>
 
     </application>
-
-
+    
     </manifest>

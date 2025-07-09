@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "510595813685",
+    "project_id": "vaultlite-8e8f9",
+    "storage_bucket": "vaultlite-8e8f9.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:510595813685:android:9f3ccfa83bdb766779fc7c",
+        "android_client_info": {
+          "package_name": "com.shlok.vaultlite"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "510595813685-rj3p49octqlsj4lqi4gsljg2q054ve5d.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.shlok.vaultlite",
+            "certificate_hash": "fed6d6ffc255fb8eb364c57c009c7bb3b377d327"
+          }
+        },
+        {
+          "client_id": "510595813685-6s7clrpi1ua2fr84enfemlc10kamf3sd.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCix_deOq9TWErXrtLcJLHmNar5vZW0WQU"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "510595813685-6s7clrpi1ua2fr84enfemlc10kamf3sd.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

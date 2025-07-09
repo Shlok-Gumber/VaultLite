@@ -40,6 +40,20 @@ public class FeaturesActivity extends AppCompatActivity {
                     .show();
         });
 
+        // inside onCreate(), right after decoyBtn:
+        Button emergencyBtn = findViewById(R.id.btn_emergency_upload);
+        emergencyBtn.setOnClickListener(v ->
+                startActivity(new Intent(this, EmergencySetupActivity.class)));
+
+        ImageView emergencyInfo = findViewById(R.id.info_emergency_upload);
+        emergencyInfo.setOnClickListener(v ->
+                new AlertDialog.Builder(this)
+                        .setTitle("Emergency Upload")
+                        .setMessage("Define a secret password and link a Google Drive " +
+                                "folder. Entering the password at vaultlite.cloud " +
+                                "later will instantly push your encrypted files to that folder.")
+                        .setPositiveButton("OK", null)
+                        .show());
 
     }
 
