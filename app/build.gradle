@@ -61,5 +61,6 @@ android {
         implementation libs.googleApiClient
         implementation libs.googleHttpGson
         implementation libs.googleDriveService
+        implementation libs.google.http.client.android
     }
 }

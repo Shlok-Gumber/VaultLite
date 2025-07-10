@@ -11,6 +11,7 @@ material               = "1.10.0"
 junit                  = "4.13.2"
 junitExt               = "1.1.5"
 espressoCore           = "3.5.1"
+googleHttpClientAndroid = "1.43.3"
 
 [libraries]
 firebase-bom        = { module = "com.google.firebase:firebase-bom",        version.ref = "firebaseBom" }
@@ -19,6 +20,7 @@ firebase-messaging  = { module = "com.google.firebase:firebase-messaging" }
 googleApiClient     = { module = "com.google.api-client:google-api-client-android", version.ref = "googleApiClientAndroid" }
 googleHttpGson      = { module = "com.google.http-client:google-http-client-gson",  version.ref = "googleHttpClientGson" }
 googleDriveService  = { module = "com.google.apis:google-api-services-drive",       version.ref = "googleDriveService" }
+google-http-client-android = { module = "com.google.http-client:google-http-client-android", version.ref = "googleHttpClientAndroid" }
 
 playServicesAuth    = { module = "com.google.android.gms:play-services-auth", version.ref = "playServicesAuth" }
 security-crypto     = { module = "androidx.security:security-crypto",        version.ref = "securityCrypto" }
