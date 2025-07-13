@@ -4,23 +4,22 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.os.Bundle;
 import android.util.Base64;
+import android.util.Log;
 import android.view.View;
 import android.widget.*;
+
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.security.crypto.EncryptedSharedPreferences;
 import androidx.security.crypto.MasterKey;
 
+import com.google.android.gms.auth.GoogleAuthUtil;
 import com.google.android.gms.auth.api.signin.*;
 import com.google.android.gms.common.api.Scope;
-import com.google.api.client.extensions.android.http.AndroidHttp;
-import com.google.api.client.googleapis.extensions.android.gms.auth.GoogleAccountCredential;
-import com.google.api.client.json.gson.GsonFactory;
-import com.google.api.services.drive.*;
-import com.google.api.services.drive.Drive;
-import com.google.api.services.drive.model.*;
 
 import java.io.File;
 import java.io.IOException;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.*;
@@ -28,7 +27,6 @@ import java.util.*;
 public class EmergencySetupActivity extends AppCompatActivity {
 
     private static final int RC_SIGN_IN = 1001;
-    private Drive googleDriveService;
     private GoogleSignInAccount account;
     private String driveFolderId;
 
@@ -38,9 +36,7 @@ public class EmergencySetupActivity extends AppCompatActivity {
     private final HashSet<String> selectedFiles = new HashSet<>();
 
     private SharedPreferences securePrefs;
-
-    private TextView tvFolder;
-    private TextView tvGmail;
+    private TextView tvFolder, tvGmail;
     private boolean isFirstTime = true;
 
     @Override
@@ -56,6 +52,7 @@ public class EmergencySetupActivity extends AppCompatActivity {
         EditText etPwd = findViewById(R.id.et_password);
         EditText etConf = findViewById(R.id.et_confirm);
         Button savePwd = findViewById(R.id.btn_save_password);
+        Button btnTriggerUpload = findViewById(R.id.btn_trigger_upload);
 
         try {
             MasterKey key = new MasterKey.Builder(this)
@@ -68,16 +65,12 @@ public class EmergencySetupActivity extends AppCompatActivity {
                     EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
             );
 
-            // 🔐 Check if password is already set
             if (securePrefs.contains("emergency_pwd_hash")) {
                 isFirstTime = false;
-
-                // Hide password inputs for returning user
                 etPwd.setVisibility(View.GONE);
                 etConf.setVisibility(View.GONE);
                 savePwd.setVisibility(View.GONE);
             } else {
-                // First-time user — handle save password
                 savePwd.setOnClickListener(v -> {
                     String p = etPwd.getText().toString().trim();
                     String c = etConf.getText().toString().trim();
@@ -92,8 +85,6 @@ public class EmergencySetupActivity extends AppCompatActivity {
                         String hash = Base64.encodeToString(md.digest(p.getBytes(StandardCharsets.UTF_8)), Base64.DEFAULT);
                         securePrefs.edit().putString("emergency_pwd_hash", hash).apply();
                         Toast.makeText(this, "Password saved", Toast.LENGTH_SHORT).show();
-
-                        // Hide inputs after saving
                         etPwd.setVisibility(View.GONE);
                         etConf.setVisibility(View.GONE);
                         savePwd.setVisibility(View.GONE);
@@ -108,23 +99,23 @@ public class EmergencySetupActivity extends AppCompatActivity {
             return;
         }
 
-        // Load previously saved Drive info
         driveFolderId = securePrefs.getString("drive_folder_id", null);
         selectedFiles.addAll(securePrefs.getStringSet("selected_files", new HashSet<>()));
 
-        // Show Drive info if already signed in
         GoogleSignInAccount lastSignedIn = GoogleSignIn.getLastSignedInAccount(this);
         if (driveFolderId != null && lastSignedIn != null) {
             account = lastSignedIn;
+
             tvGmail.setText("Signed in as: " + account.getEmail());
             tvFolder.setText("Google Drive ➜ VaultLite_Emergency");
+            btnPick.setVisibility(View.GONE);
             loadEncryptedFiles();
         }
 
         btnPick.setOnClickListener(v -> {
             GoogleSignInOptions gso = new GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
                     .requestEmail()
-                    .requestScopes(new Scope(DriveScopes.DRIVE_FILE))
+                    .requestScopes(new Scope("https://www.googleapis.com/auth/drive.file"))
                     .build();
             startActivityForResult(GoogleSignIn.getClient(this, gso).getSignInIntent(), RC_SIGN_IN);
         });
@@ -136,47 +127,83 @@ public class EmergencySetupActivity extends AppCompatActivity {
                     updated.add(encryptedFiles.get(i));
                 }
             }
+
             securePrefs.edit()
                     .putStringSet("selected_files", updated)
                     .putString("drive_folder_id", driveFolderId)
                     .apply();
 
-            Toast.makeText(this, "Selections saved.", Toast.LENGTH_LONG).show();
-        });
-    }
+            if (account != null) {
+                new Thread(() -> {
+                    try {
+                        String token = GoogleAuthUtil.getToken(
+                                this,
+                                account.getAccount(),
+                                "oauth2:https://www.googleapis.com/auth/drive.file"
+                        );
 
+                        driveFolderId = createFolderIfNotExists("VaultLite_Emergency", token);
+                        if (driveFolderId != null) {
+                            securePrefs.edit().putString("drive_folder_id", driveFolderId).apply();
+                        }
+
+                        for (String fileName : updated) {
+                            File file = new File(getFilesDir(), fileName);
+                            String uploadUrl = createResumableSession(file, token);
+
+                            Log.d("VaultLite", "Upload URL for " + file.getName() + ": " + uploadUrl);
+
+                            if (uploadUrl != null) {
+                                saveUploadSessionInfo(file.getAbsolutePath(), uploadUrl);
+                            }
+                        }
+
+                        runOnUiThread(() -> Toast.makeText(this, "Session URLs saved.", Toast.LENGTH_LONG).show());
+
+                    } catch (Exception e) {
+                        e.printStackTrace();
+                        runOnUiThread(() -> Toast.makeText(this, "Error: " + e.getMessage(), Toast.LENGTH_LONG).show());
+                    }
+                }).start();
+            }
+        });
+
+        btnTriggerUpload.setOnClickListener(v -> {
+            new Thread(() -> {
+                Set<String> sessions = securePrefs.getStringSet("upload_sessions", new HashSet<>());
+                for (String entry : sessions) {
+                    String[] parts = entry.split("\\|");
+                    if (parts.length != 2) continue;
+
+                    File file = new File(parts[0]);
+                    String uploadUrl = parts[1];
+
+                    if (file.exists()) {
+                        boolean success = uploadFileToDrive(uploadUrl, file);
+                        Log.d("VaultLite", "Upload " + file.getName() + ": " + (success ? "✅ Success" : "❌ Failed"));
+                    }
+                }
+
+                runOnUiThread(() -> Toast.makeText(this, "Upload triggered", Toast.LENGTH_SHORT).show());
+            }).start();
+        });
+
+    }
 
     @Override
     protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
         if (req == RC_SIGN_IN && res == RESULT_OK) {
-            account = GoogleSignIn.getSignedInAccountFromIntent(data).getResult();
-            if (account != null) {
-                tvGmail.setText("Signed in as: " + account.getEmail());
-
-                GoogleAccountCredential credential = GoogleAccountCredential.usingOAuth2(
-                        this, Collections.singleton(DriveScopes.DRIVE_FILE));
-                credential.setSelectedAccount(account.getAccount());
-
-                googleDriveService = new Drive.Builder(
-                        AndroidHttp.newCompatibleTransport(),
-                        new GsonFactory(),
-                        credential
-                ).setApplicationName("VaultLite").build();
-
-                new Thread(() -> {
-                    try {
-                        driveFolderId = getOrCreateFolder("VaultLite_Emergency");
-                        runOnUiThread(() -> {
-                            tvFolder.setText("Google Drive ➜ VaultLite_Emergency");
-                            loadEncryptedFiles();
-                        });
-                    } catch (Exception e) {
-                        e.printStackTrace();
-                        runOnUiThread(() ->
-                                Toast.makeText(this, "Drive folder error: " + e.getMessage(), Toast.LENGTH_LONG).show());
-                    }
-                }).start();
+            try {
+                account = GoogleSignIn.getSignedInAccountFromIntent(data).getResult();
+                if (account != null) {
+                    tvGmail.setText("Signed in as: " + account.getEmail());
+                    tvFolder.setText("Google Drive ➜ VaultLite_Emergency");
+                    loadEncryptedFiles();
+                }
+            } catch (Exception e) {
+                Log.e("VaultLite", "Error getting signed in account", e);
+                Toast.makeText(this, "Sign in failed", Toast.LENGTH_SHORT).show();
             }
         }
     }
@@ -198,26 +225,125 @@ public class EmergencySetupActivity extends AppCompatActivity {
         }
     }
 
-    private String getOrCreateFolder(String folderName) throws IOException {
-        Drive.Files.List request = googleDriveService.files().list()
-                .setQ("mimeType='application/vnd.google-apps.folder' and name='" + folderName + "' and trashed=false")
-                .setSpaces("drive")
-                .setFields("files(id, name)");
+    private String createResumableSession(File file, String accessToken) {
+        try {
+            URL url = new URL("https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable");
+            HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+            conn.setRequestMethod("POST");
+            conn.setRequestProperty("Authorization", "Bearer " + accessToken);
+            conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
+            conn.setRequestProperty("X-Upload-Content-Type", "application/octet-stream");
+            conn.setRequestProperty("X-Upload-Content-Length", String.valueOf(file.length()));
+            conn.setDoOutput(true);
 
-        FileList result = request.execute();
-        if (!result.getFiles().isEmpty()) {
-            return result.getFiles().get(0).getId();
+            String metadata = "{ \"name\": \"" + file.getName() + "\", \"parents\": [\"" + driveFolderId + "\"] }";
+            conn.getOutputStream().write(metadata.getBytes(StandardCharsets.UTF_8));
+
+            int code = conn.getResponseCode();
+            Log.d("VaultLite", "Drive Resumable Response Code: " + code);
+
+            if (code == 200 || code == 201) {
+                String loc = conn.getHeaderField("Location");
+                Log.d("VaultLite", "Drive returned Location: " + loc);
+                return loc;
+            } else {
+                Log.e("VaultLite", "Failed to create session. Code: " + code);
+            }
+
+        } catch (Exception e) {
+            Log.e("VaultLite", "Exception: " + e.getMessage(), e);
         }
-
-        com.google.api.services.drive.model.File fileMetadata = new com.google.api.services.drive.model.File();
-        fileMetadata.setName(folderName);
-        fileMetadata.setMimeType("application/vnd.google-apps.folder");
-
-        com.google.api.services.drive.model.File folder = googleDriveService.files()
-                .create(fileMetadata)
-                .setFields("id")
-                .execute();
-
-        return folder.getId();
+        return null;
     }
+
+    private void saveUploadSessionInfo(String path, String url) {
+        // Save session URL to SharedPreferences for later use
+        try {
+            Set<String> existingSessions = securePrefs.getStringSet("upload_sessions", new HashSet<>());
+            Set<String> updatedSessions = new HashSet<>(existingSessions);
+            updatedSessions.add(path + "|" + url);
+            securePrefs.edit().putStringSet("upload_sessions", updatedSessions).apply();
+            Log.d("VaultLite", "Saved upload session for: " + path);
+        } catch (Exception e) {
+            Log.e("VaultLite", "Error saving upload session", e);
+        }
+    }
+
+    private String createFolderIfNotExists(String folderName, String token) {
+        try {
+            // 1. Check if folder already exists
+            URL checkUrl = new URL("https://www.googleapis.com/drive/v3/files?q=" +
+                    "mimeType='application/vnd.google-apps.folder' and name='" + folderName + "' and trashed=false&fields=files(id,name)");
+            HttpURLConnection checkConn = (HttpURLConnection) checkUrl.openConnection();
+            checkConn.setRequestMethod("GET");
+            checkConn.setRequestProperty("Authorization", "Bearer " + token);
+            checkConn.setRequestProperty("Accept", "application/json");
+
+            if (checkConn.getResponseCode() == 200) {
+                Scanner scanner = new Scanner(checkConn.getInputStream());
+                String response = scanner.useDelimiter("\\A").next();
+                scanner.close();
+
+                if (response.contains("\"id\":")) {
+                    String id = response.split("\"id\":")[1].split("\"")[1];
+                    Log.d("VaultLite", "Found existing folder ID: " + id);
+                    return id;
+                }
+            }
+
+            // 2. If not found, create it
+            URL createUrl = new URL("https://www.googleapis.com/drive/v3/files");
+            HttpURLConnection conn = (HttpURLConnection) createUrl.openConnection();
+            conn.setRequestMethod("POST");
+            conn.setRequestProperty("Authorization", "Bearer " + token);
+            conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
+            conn.setDoOutput(true);
+
+            String metadata = "{ \"name\": \"" + folderName + "\", \"mimeType\": \"application/vnd.google-apps.folder\" }";
+            conn.getOutputStream().write(metadata.getBytes(StandardCharsets.UTF_8));
+
+            int responseCode = conn.getResponseCode();
+            if (responseCode == 200 || responseCode == 201) {
+                Scanner scanner = new Scanner(conn.getInputStream());
+                String response = scanner.useDelimiter("\\A").next();
+                scanner.close();
+
+                String id = response.split("\"id\":")[1].split("\"")[1];
+                Log.d("VaultLite", "Created folder ID: " + id);
+                return id;
+            } else {
+                Log.e("VaultLite", "Failed to create folder. Response code: " + responseCode);
+            }
+
+        } catch (Exception e) {
+            Log.e("VaultLite", "Error creating folder", e);
+        }
+        return null;
+    }
+
+    private boolean uploadFileToDrive(String uploadUrl, File file) {
+        try {
+            HttpURLConnection conn = (HttpURLConnection) new URL(uploadUrl).openConnection();
+            conn.setRequestMethod("PUT");
+            conn.setDoOutput(true);
+            conn.setRequestProperty("Content-Type", "application/octet-stream");
+            conn.setRequestProperty("Content-Length", String.valueOf(file.length()));
+
+            try (var out = conn.getOutputStream(); var in = new java.io.FileInputStream(file)) {
+                byte[] buffer = new byte[8192];
+                int len;
+                while ((len = in.read(buffer)) != -1) {
+                    out.write(buffer, 0, len);
+                }
+            }
+
+            int responseCode = conn.getResponseCode();
+            Log.d("VaultLite", "Upload response code: " + responseCode);
+            return (responseCode == 200 || responseCode == 201);
+        } catch (Exception e) {
+            Log.e("VaultLite", "Upload failed", e);
+            return false;
+        }
+    }
+
 }

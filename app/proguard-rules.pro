@@ -19,3 +19,14 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+-keepclassmembers class * {
+    @com.google.api.client.util.Key <fields>;
+}
+
+-keep class com.google.api.client.** { *; }
+-dontwarn com.google.api.client.**
+
+-keep class com.google.gson.** { *; }
+-dontwarn com.google.gson.**
+
