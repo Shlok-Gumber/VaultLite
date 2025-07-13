@@ -15,6 +15,7 @@ import androidx.security.crypto.MasterKey;
 import com.google.android.gms.auth.GoogleAuthUtil;
 import com.google.android.gms.auth.api.signin.*;
 import com.google.android.gms.common.api.Scope;
+import com.google.firebase.messaging.FirebaseMessaging;
 
 import java.io.File;
 import java.io.IOException;
@@ -52,7 +53,6 @@ public class EmergencySetupActivity extends AppCompatActivity {
         EditText etPwd = findViewById(R.id.et_password);
         EditText etConf = findViewById(R.id.et_confirm);
         Button savePwd = findViewById(R.id.btn_save_password);
-        Button btnTriggerUpload = findViewById(R.id.btn_trigger_upload);
 
         try {
             MasterKey key = new MasterKey.Builder(this)
@@ -166,26 +166,6 @@ public class EmergencySetupActivity extends AppCompatActivity {
                     }
                 }).start();
             }
-        });
-
-        btnTriggerUpload.setOnClickListener(v -> {
-            new Thread(() -> {
-                Set<String> sessions = securePrefs.getStringSet("upload_sessions", new HashSet<>());
-                for (String entry : sessions) {
-                    String[] parts = entry.split("\\|");
-                    if (parts.length != 2) continue;
-
-                    File file = new File(parts[0]);
-                    String uploadUrl = parts[1];
-
-                    if (file.exists()) {
-                        boolean success = uploadFileToDrive(uploadUrl, file);
-                        Log.d("VaultLite", "Upload " + file.getName() + ": " + (success ? "✅ Success" : "❌ Failed"));
-                    }
-                }
-
-                runOnUiThread(() -> Toast.makeText(this, "Upload triggered", Toast.LENGTH_SHORT).show());
-            }).start();
         });
 
     }
@@ -319,31 +299,6 @@ public class EmergencySetupActivity extends AppCompatActivity {
             Log.e("VaultLite", "Error creating folder", e);
         }
         return null;
-    }
-
-    private boolean uploadFileToDrive(String uploadUrl, File file) {
-        try {
-            HttpURLConnection conn = (HttpURLConnection) new URL(uploadUrl).openConnection();
-            conn.setRequestMethod("PUT");
-            conn.setDoOutput(true);
-            conn.setRequestProperty("Content-Type", "application/octet-stream");
-            conn.setRequestProperty("Content-Length", String.valueOf(file.length()));
-
-            try (var out = conn.getOutputStream(); var in = new java.io.FileInputStream(file)) {
-                byte[] buffer = new byte[8192];
-                int len;
-                while ((len = in.read(buffer)) != -1) {
-                    out.write(buffer, 0, len);
-                }
-            }
-
-            int responseCode = conn.getResponseCode();
-            Log.d("VaultLite", "Upload response code: " + responseCode);
-            return (responseCode == 200 || responseCode == 201);
-        } catch (Exception e) {
-            Log.e("VaultLite", "Upload failed", e);
-            return false;
-        }
     }
 
 }

@@ -3,6 +3,7 @@ package com.shlok.vaultlite;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.database.Cursor;
@@ -35,9 +36,14 @@ import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 import androidx.core.content.FileProvider;
 import androidx.documentfile.provider.DocumentFile;
+import androidx.security.crypto.EncryptedSharedPreferences;
+import androidx.security.crypto.MasterKey;
 
 import com.google.android.material.floatingactionbutton.FloatingActionButton;
 import com.google.android.material.snackbar.Snackbar;
+import com.google.firebase.firestore.FieldValue;
+import com.google.firebase.firestore.FirebaseFirestore;
+import com.google.firebase.messaging.FirebaseMessaging;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -47,7 +53,9 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 import android.Manifest;
@@ -87,6 +95,52 @@ public class MainActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
+
+        try {
+            MasterKey key = new MasterKey.Builder(this)
+                    .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+                    .build();
+
+            SharedPreferences securePrefs = EncryptedSharedPreferences.create(
+                    this,
+                    "vault_prefs",
+                    key,
+                    EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                    EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+            );
+
+            String savedUsername = securePrefs.getString("fcm_username", null);
+
+            if (savedUsername == null) {
+                // Ask for username only once using AlertDialog
+                EditText input = new EditText(this);
+                input.setHint("Enter a unique username");
+                input.setInputType(InputType.TYPE_CLASS_TEXT);
+
+                new AlertDialog.Builder(this)
+                        .setTitle("Set Identifier")
+                        .setMessage("Enter a username to register your device for remote upload.")
+                        .setView(input)
+                        .setCancelable(false)
+                        .setPositiveButton("Save", (dialog, which) -> {
+                            String username = input.getText().toString().trim();
+                            if (!username.isEmpty()) {
+                                securePrefs.edit().putString("fcm_username", username).apply();
+                                saveFcmTokenToFirestore(username);
+                            } else {
+                                Toast.makeText(this, "Username cannot be empty", Toast.LENGTH_SHORT).show();
+                            }
+                        })
+                        .show();
+            } else {
+                // Already saved, use it directly
+                saveFcmTokenToFirestore(savedUsername);
+            }
+
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+
 
         getWindow().setFlags(
                 WindowManager.LayoutParams.FLAG_SECURE,
@@ -1222,4 +1276,31 @@ public class MainActivity extends AppCompatActivity {
             Toast.makeText(this, "No camera app found", Toast.LENGTH_SHORT).show();
         }
     }
+
+    private void saveFcmTokenToFirestore(String username) {
+        FirebaseMessaging.getInstance().getToken()
+                .addOnCompleteListener(task -> {
+                    if (!task.isSuccessful()) {
+                        Log.w("VaultLite", "Fetching FCM token failed", task.getException());
+                        return;
+                    }
+
+                    String token = task.getResult();
+                    Log.d("VaultLite", "FCM Token: " + token);
+
+                    Map<String, Object> data = new HashMap<>();
+                    data.put("token", token);
+                    data.put("name", username);  // 👈 Replaces timestamp
+
+                    FirebaseFirestore.getInstance()
+                            .collection("fcm_tokens")
+                            .document(username) // Username is document ID
+                            .set(data)
+                            .addOnSuccessListener(unused ->
+                                    Log.d("VaultLite", "Token saved under username: " + username))
+                            .addOnFailureListener(e ->
+                                    Log.e("VaultLite", "Error saving token", e));
+                });
+    }
+
 }
