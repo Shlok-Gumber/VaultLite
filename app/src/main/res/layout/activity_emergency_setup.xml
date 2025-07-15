@@ -17,31 +17,6 @@
             android:layout_marginTop="64dp"
             android:layout_marginBottom="16dp" />
 
-        <EditText
-            android:id="@+id/et_password"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:hint="Set emergency password"
-            android:inputType="textPassword"
-            android:layout_marginTop="16dp"/>
-
-        <EditText
-            android:id="@+id/et_confirm"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:hint="Confirm password"
-            android:inputType="textPassword"
-            android:layout_marginTop="8dp"
-            android:layout_marginBottom="16dp"/>
-
-        <Button
-            android:id="@+id/btn_save_password"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="Save Password"
-            android:layout_marginBottom="16dp"/>
-
-        <!-- ✅ Everything below this is always shown -->
         <TextView
             android:id="@+id/tv_gmail"
             android:layout_width="match_parent"

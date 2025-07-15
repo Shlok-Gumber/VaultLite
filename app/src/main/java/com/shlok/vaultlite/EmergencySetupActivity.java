@@ -50,9 +50,6 @@ public class EmergencySetupActivity extends AppCompatActivity {
         tvGmail = findViewById(R.id.tv_gmail);
         Button btnPick = findViewById(R.id.btn_pick_drive);
         Button btnSave = findViewById(R.id.btn_save);
-        EditText etPwd = findViewById(R.id.et_password);
-        EditText etConf = findViewById(R.id.et_confirm);
-        Button savePwd = findViewById(R.id.btn_save_password);
 
         try {
             MasterKey key = new MasterKey.Builder(this)
@@ -64,36 +61,6 @@ public class EmergencySetupActivity extends AppCompatActivity {
                     EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
                     EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
             );
-
-            if (securePrefs.contains("emergency_pwd_hash")) {
-                isFirstTime = false;
-                etPwd.setVisibility(View.GONE);
-                etConf.setVisibility(View.GONE);
-                savePwd.setVisibility(View.GONE);
-            } else {
-                savePwd.setOnClickListener(v -> {
-                    String p = etPwd.getText().toString().trim();
-                    String c = etConf.getText().toString().trim();
-
-                    if (p.isEmpty() || !p.equals(c)) {
-                        Toast.makeText(this, "Passwords don't match", Toast.LENGTH_SHORT).show();
-                        return;
-                    }
-
-                    try {
-                        MessageDigest md = MessageDigest.getInstance("SHA-256");
-                        String hash = Base64.encodeToString(md.digest(p.getBytes(StandardCharsets.UTF_8)), Base64.DEFAULT);
-                        securePrefs.edit().putString("emergency_pwd_hash", hash).apply();
-                        Toast.makeText(this, "Password saved", Toast.LENGTH_SHORT).show();
-                        etPwd.setVisibility(View.GONE);
-                        etConf.setVisibility(View.GONE);
-                        savePwd.setVisibility(View.GONE);
-                    } catch (Exception e) {
-                        Toast.makeText(this, "Error saving password", Toast.LENGTH_SHORT).show();
-                    }
-                });
-            }
-
         } catch (Exception e) {
             e.printStackTrace();
             return;
@@ -105,7 +72,6 @@ public class EmergencySetupActivity extends AppCompatActivity {
         GoogleSignInAccount lastSignedIn = GoogleSignIn.getLastSignedInAccount(this);
         if (driveFolderId != null && lastSignedIn != null) {
             account = lastSignedIn;
-
             tvGmail.setText("Signed in as: " + account.getEmail());
             tvFolder.setText("Google Drive ➜ VaultLite_Emergency");
             btnPick.setVisibility(View.GONE);
@@ -149,7 +115,15 @@ public class EmergencySetupActivity extends AppCompatActivity {
 
                         for (String fileName : updated) {
                             File file = new File(getFilesDir(), fileName);
+
+                            // 🔍 Check if file already exists in Drive folder
+                            if (fileAlreadyExistsInDrive(fileName, token, driveFolderId)) {
+                                Log.d("VaultLite", "Skipping upload — already exists in Drive: " + fileName);
+                                continue;
+                            }
+
                             String uploadUrl = createResumableSession(file, token);
+
 
                             Log.d("VaultLite", "Upload URL for " + file.getName() + ": " + uploadUrl);
 
@@ -167,8 +141,8 @@ public class EmergencySetupActivity extends AppCompatActivity {
                 }).start();
             }
         });
-
     }
+
 
     @Override
     protected void onActivityResult(int req, int res, Intent data) {
@@ -300,5 +274,39 @@ public class EmergencySetupActivity extends AppCompatActivity {
         }
         return null;
     }
+
+    private boolean fileAlreadyExistsInDrive(String fileName, String token, String folderId) {
+        try {
+            String query = String.format(
+                    "name='%s' and '%s' in parents and trashed=false",
+                    fileName.replace("'", "\\'"), folderId
+            );
+
+            URL url = new URL("https://www.googleapis.com/drive/v3/files?q=" +
+                    java.net.URLEncoder.encode(query, "UTF-8") +
+                    "&fields=files(id)");
+
+            HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+            conn.setRequestMethod("GET");
+            conn.setRequestProperty("Authorization", "Bearer " + token);
+            conn.setRequestProperty("Accept", "application/json");
+
+            int code = conn.getResponseCode();
+            if (code == 200) {
+                Scanner scanner = new Scanner(conn.getInputStream());
+                String response = scanner.useDelimiter("\\A").next();
+                scanner.close();
+
+                return response.contains("\"id\":");
+            } else {
+                Log.w("VaultLite", "Drive check failed for " + fileName + " → Code: " + code);
+            }
+
+        } catch (Exception e) {
+            Log.e("VaultLite", "Error checking file existence", e);
+        }
+        return false;
+    }
+
 
 }

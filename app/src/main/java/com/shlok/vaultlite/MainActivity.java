@@ -104,6 +104,8 @@ public class MainActivity extends AppCompatActivity {
             }
         }
 
+        FirebaseFirestore db = FirebaseFirestore.getInstance();
+
         try {
             MasterKey key = new MasterKey.Builder(this)
                     .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
@@ -120,26 +122,47 @@ public class MainActivity extends AppCompatActivity {
             String savedUsername = securePrefs.getString("fcm_username", null);
 
             if (savedUsername == null) {
-                // Ask for username only once using AlertDialog
+                // Setup dialog and get reference
                 EditText input = new EditText(this);
                 input.setHint("Enter a unique username");
                 input.setInputType(InputType.TYPE_CLASS_TEXT);
 
-                new AlertDialog.Builder(this)
+                AlertDialog dialog = new AlertDialog.Builder(this)
                         .setTitle("Set Identifier")
                         .setMessage("Enter a username to register your device for remote upload.")
                         .setView(input)
                         .setCancelable(false)
-                        .setPositiveButton("Save", (dialog, which) -> {
-                            String username = input.getText().toString().trim();
-                            if (!username.isEmpty()) {
-                                securePrefs.edit().putString("fcm_username", username).apply();
-                                saveFcmTokenToFirestore(username);
-                            } else {
-                                Toast.makeText(this, "Username cannot be empty", Toast.LENGTH_SHORT).show();
-                            }
-                        })
-                        .show();
+                        .setPositiveButton("Save", null) // override later
+                        .create();
+
+                dialog.setOnShowListener(dialogInterface -> {
+                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+                        String username = input.getText().toString().trim();
+
+                        if (username.isEmpty()) {
+                            Toast.makeText(this, "Username cannot be empty", Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+
+                        db.collection("fcm_tokens").document(username).get()
+                                .addOnSuccessListener(docSnapshot -> {
+                                    if (docSnapshot.exists()) {
+                                        Toast.makeText(this, "Username already taken. Try another.", Toast.LENGTH_SHORT).show();
+                                    } else {
+                                        // ✅ Username is unique
+                                        securePrefs.edit().putString("fcm_username", username).apply();
+                                        saveFcmTokenToFirestore(username);
+                                        dialog.dismiss();
+                                    }
+                                })
+                                .addOnFailureListener(e -> {
+                                    Toast.makeText(this, "Error checking username: " + e.getMessage(), Toast.LENGTH_SHORT).show();
+                                });
+                    });
+                });
+
+                dialog.show();
+
             } else {
                 // Already saved, use it directly
                 saveFcmTokenToFirestore(savedUsername);
