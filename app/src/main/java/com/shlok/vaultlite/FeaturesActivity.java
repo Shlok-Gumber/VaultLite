@@ -12,7 +12,13 @@ import android.widget.ImageView;
 import android.widget.Toast;
 import androidx.appcompat.app.AppCompatActivity;
 
+import java.io.File;
+
 public class FeaturesActivity extends AppCompatActivity {
+
+    private static final int EXPORT_FOLDER_REQUEST_CODE = 1234;
+    private File[] encryptedFilesToExport;
+
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -52,6 +58,18 @@ public class FeaturesActivity extends AppCompatActivity {
                         .setMessage("Define a secret password and link a Google Drive " +
                                 "folder. Entering the password at vaultlite.cloud " +
                                 "later will instantly push your encrypted files to that folder.")
+                        .setPositiveButton("OK", null)
+                        .show());
+
+        Button exportBtn = findViewById(R.id.btn_export_files);
+        exportBtn.setOnClickListener(v ->
+                startActivity(new Intent(this, ExportFromDriveActivity.class)));
+
+        ImageView exportInfo = findViewById(R.id.info_export_files);
+        exportInfo.setOnClickListener(v ->
+                new AlertDialog.Builder(this)
+                        .setTitle("Export From Google Drive")
+                        .setMessage("This feature allows you to import all your previously uploaded encrypted files from the VaultLite_Emergency folder in your Google Drive.")
                         .setPositiveButton("OK", null)
                         .show());
 
