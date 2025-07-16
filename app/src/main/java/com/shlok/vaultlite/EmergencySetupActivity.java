@@ -141,6 +141,32 @@ public class EmergencySetupActivity extends AppCompatActivity {
                 }).start();
             }
         });
+
+        Button btnChangeGmail = findViewById(R.id.btn_change_gmail);
+        btnChangeGmail.setOnClickListener(v -> {
+            Set<String> currentSelection = new HashSet<>();
+            for (int i = 0; i < fileListView.getCount(); i++) {
+                if (fileListView.isItemChecked(i)) {
+                    currentSelection.add(encryptedFiles.get(i));
+                }
+            }
+
+            // Save selected files temporarily before Gmail change
+            securePrefs.edit()
+                    .putStringSet("temp_selected_files", currentSelection)
+                    .remove("drive_folder_id")
+                    .apply();
+
+            // Sign out and prompt for new account
+            GoogleSignIn.getClient(this, GoogleSignInOptions.DEFAULT_SIGN_IN).signOut().addOnCompleteListener(task -> {
+                account = null;
+                tvGmail.setText("Signed in as: (none)");
+                tvFolder.setText("No folder selected");
+                findViewById(R.id.btn_pick_drive).setVisibility(View.VISIBLE);
+                Toast.makeText(this, "Signed out. Now choose a new Gmail account.", Toast.LENGTH_LONG).show();
+            });
+        });
+
     }
 
 
@@ -153,6 +179,14 @@ public class EmergencySetupActivity extends AppCompatActivity {
                 if (account != null) {
                     tvGmail.setText("Signed in as: " + account.getEmail());
                     tvFolder.setText("Google Drive ➜ VaultLite_Emergency");
+
+                    Set<String> tempSelected = securePrefs.getStringSet("temp_selected_files", null);
+                    if (tempSelected != null) {
+                        securePrefs.edit().putStringSet("selected_files", tempSelected).remove("temp_selected_files").apply();
+                        selectedFiles.clear();
+                        selectedFiles.addAll(tempSelected);
+                    }
+
                     loadEncryptedFiles();
                 }
             } catch (Exception e) {

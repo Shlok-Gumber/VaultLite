@@ -30,6 +30,13 @@
             android:layout_height="wrap_content"
             android:text="Link Google Drive Folder" />
 
+        <Button
+            android:id="@+id/btn_change_gmail"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Change Gmail Account"
+            android:layout_marginTop="16dp" />
+
         <TextView
             android:id="@+id/tv_folder"
             android:layout_width="wrap_content"
