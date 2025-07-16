@@ -255,225 +255,6 @@ public class MainActivity extends AppCompatActivity {
     }
 
     @Override
-    public void onWindowFocusChanged(boolean hasFocus) {
-        super.onWindowFocusChanged(hasFocus);
-        if (hasFocus) hideSystemBars();
-    }
-
-    private void hideSystemBars() {
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
-            // API 30+
-            final WindowInsetsController controller =
-                    getWindow().getInsetsController();
-            if (controller != null) {
-                controller.hide(WindowInsets.Type.systemBars());
-                controller.setSystemBarsBehavior(
-                        WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
-            }
-        } else {
-            // API 19–29
-            final int flags =
-                    View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-                            | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                            | View.SYSTEM_UI_FLAG_FULLSCREEN
-                            | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-                            | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                            | View.SYSTEM_UI_FLAG_LAYOUT_STABLE;
-            getWindow().getDecorView().setSystemUiVisibility(flags);
-        }
-    }
-
-    protected void onStop() {
-        super.onStop();
-        wipeCache();
-    }
-
-    private File findNewestEditedCopy() {
-        File dir = new File(MODIFY_DIR);
-        File[] all = dir.listFiles();
-        if (all == null || all.length == 0) return null;
-
-        // name of the stub we created during decrypt
-        String baseName = currentModifyEncryptedFileName
-                .replace(" (Encrypted)", "")
-                .replace(".enc", "");
-        File stub = new File(dir, baseName + getExtension(all));  // keep extension if present
-
-        // separate “stub” from “everything else”
-        List<File> others = new ArrayList<>();
-        for (File f : all) {
-            if (!f.getName().equals(stub.getName())) others.add(f);
-        }
-
-        File newest;
-        if (!others.isEmpty()) {     // we have a user‑saved copy → use it
-            newest = Collections.max(others, Comparator.comparingLong(File::lastModified));
-        } else {                     // user overwrote the stub → use stub
-            newest = stub;
-        }
-
-        Log.d("VaultLite", "Final file selected for encryption: " + newest.getAbsolutePath());
-        return newest;
-    }
-
-    private String getExtension(File[] files) {
-        // grabs .mp4 / .txt / .pdf from the first entry – good enough for our case
-        for (File f : files) {
-            String name = f.getName();
-            int dot = name.lastIndexOf('.');
-            if (dot > 0) return name.substring(dot);
-        }
-        return "";   // fallback
-    }
-
-    private void wipeCache() {
-        File cacheDir = getCacheDir();          // /data/data/your.pkg/cache
-        if (cacheDir != null && cacheDir.isDirectory()) {
-            for (File f : cacheDir.listFiles()) {
-                deleteRecursive(f);             // handles files *and* folders
-            }
-        }
-    }
-
-    private void deleteRecursive(File f) {
-        if (f == null || !f.exists()) return;
-
-        if (f.isDirectory()) {
-            File[] kids = f.listFiles();
-            if (kids != null) {
-                for (File child : kids) deleteRecursive(child);
-            }
-        }
-        f.delete();                             // last step: remove file OR empty dir
-    }
-
-    private void showPasswordPromptForViewing(String encryptedFileName) {
-        EditText input = new EditText(this);
-        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-
-        new AlertDialog.Builder(this)
-                .setTitle("Enter password to view")
-                .setView(input)
-                .setPositiveButton("OK", (d, w) ->
-                        viewEncryptedFile(encryptedFileName, input.getText().toString()))
-                .setNegativeButton("Cancel", null)
-                .show();
-    }
-
-    private void viewEncryptedFile(String encryptedDisplayName, String password) {
-
-        String baseName = encryptedDisplayName
-                .replace(" (Encrypted)", "")
-                .replace(".enc", "");
-        File encFile  = new File(getFilesDir(), baseName + ".enc");
-
-        File tempDir  = new File(getCacheDir(), "view");
-        if (!tempDir.exists()) tempDir.mkdirs();
-
-        File tempFile = new File(tempDir, baseName);   // same extension as original
-
-        String decoyKey = baseName + ".enc";
-
-        Uri decoy = DecoyManager.getDecoyFileIfMatch(
-                this,
-                decoyKey,
-                password);
-
-        if (decoy != null) {
-            openFileUri(decoy);
-            return;
-        }
-
-        CardView  progressContainer = findViewById(R.id.progress_container);
-        ProgressBar progressBar     = findViewById(R.id.progressBar);
-        TextView  progressText      = findViewById(R.id.progressText);
-        View      progressOverlay   = findViewById(R.id.progress_overlay);
-
-        progressOverlay.setVisibility(View.VISIBLE);
-        progressContainer.setVisibility(View.VISIBLE);
-        progressBar.setProgress(0);
-        progressText.setText("Decrypting: 0%");
-
-
-        Executor executor = Executors.newSingleThreadExecutor();
-        Handler  handler  = new Handler(Looper.getMainLooper());
-
-        executor.execute(() -> {
-            try {
-
-                CryptoUtils.decryptFile(encFile, tempFile, password, prog -> {
-                    handler.post(() -> {
-                        progressBar.setProgress(prog);
-                        progressText.setText("Decrypting: " + prog + "%");
-                    });
-                });
-
-                // ╔═ Done → hide overlay & open viewer on UI thread
-                handler.post(() -> {
-                    progressOverlay.setVisibility(View.GONE);
-                    progressContainer.setVisibility(View.GONE);
-
-                    Uri uri = FileProvider.getUriForFile(
-                            this, getPackageName() + ".provider", tempFile);
-
-                    String mime = URLConnection
-                            .guessContentTypeFromName(tempFile.getName());
-                    if (mime == null) mime = "*/*";
-
-                    Intent view = new Intent(Intent.ACTION_VIEW)
-                            .setDataAndType(uri, mime)
-                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-
-                    try {
-                        startActivity(Intent.createChooser(view, "Open with"));
-                    } catch (ActivityNotFoundException e) {
-                        Toast.makeText(this,
-                                "No app found to open this file",
-                                Toast.LENGTH_LONG).show();
-                    }
-
-                    // Auto-purge after 2 min
-                    new Handler(Looper.getMainLooper()).postDelayed(() -> {
-                        if (tempFile.exists()) tempFile.delete();
-                    }, 120_000);
-                });
-
-            } catch (Exception ex) {
-                ex.printStackTrace();
-                handler.post(() -> {
-                    progressOverlay.setVisibility(View.GONE);
-                    progressContainer.setVisibility(View.GONE);
-                    Toast.makeText(this,
-                            "Unable to view file: " + ex.getMessage(),
-                            Toast.LENGTH_LONG).show();
-                });
-            }
-        });
-    }
-
-    private void openFilePicker() {
-        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-        intent.addCategory(Intent.CATEGORY_OPENABLE);
-        intent.setType("*/*");
-        intent.putExtra(Intent.EXTRA_LOCAL_ONLY, true);
-        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        intent.addFlags(Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
-        startActivityForResult(intent, PICK_FILE_REQUEST_CODE);
-    }
-
-    private void openFileUri(Uri uri) {
-        Intent intent = new Intent(Intent.ACTION_VIEW)
-                .setData(uri)
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-
-        try {
-            startActivity(Intent.createChooser(intent, "Open with"));
-        } catch (ActivityNotFoundException e) {
-            Toast.makeText(this, "No app can open this file", Toast.LENGTH_SHORT).show();
-        }
-    }
-
-    @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         Log.d("VAULT_DBG", "req=" + requestCode + " res=" + resultCode);
         super.onActivityResult(requestCode, resultCode, data);
@@ -488,7 +269,7 @@ public class MainActivity extends AppCompatActivity {
 
                 String fileName = getFileNameFromUri(uri);
                 if (fileName != null && !fileName.trim().isEmpty()) {
-                    showPasswordPrompt(uri, fileName, false);
+                    checkForMasterPassword(uri, fileName, false);
                 }
             }
         }
@@ -497,7 +278,7 @@ public class MainActivity extends AppCompatActivity {
             if (tempCameraFile != null && tempCameraFile.exists()) {
                 Uri photoUri = FileProvider.getUriForFile(
                         this, getPackageName() + ".provider", tempCameraFile);
-                showPasswordPrompt(photoUri, tempCameraFile.getName(), true);
+                checkForMasterPassword(photoUri, tempCameraFile.getName(), true);
             } else {
                 Toast.makeText(this, "Failed to capture photo", Toast.LENGTH_SHORT).show();
             }
@@ -1332,6 +1113,318 @@ public class MainActivity extends AppCompatActivity {
                             .addOnFailureListener(e ->
                                     Log.e("VaultLite", "Error saving token", e));
                 });
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) hideSystemBars();
+    }
+
+    private void hideSystemBars() {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            // API 30+
+            final WindowInsetsController controller =
+                    getWindow().getInsetsController();
+            if (controller != null) {
+                controller.hide(WindowInsets.Type.systemBars());
+                controller.setSystemBarsBehavior(
+                        WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            }
+        } else {
+            // API 19–29
+            final int flags =
+                    View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                            | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                            | View.SYSTEM_UI_FLAG_FULLSCREEN
+                            | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                            | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                            | View.SYSTEM_UI_FLAG_LAYOUT_STABLE;
+            getWindow().getDecorView().setSystemUiVisibility(flags);
+        }
+    }
+
+    protected void onStop() {
+        super.onStop();
+        wipeCache();
+    }
+
+    private File findNewestEditedCopy() {
+        File dir = new File(MODIFY_DIR);
+        File[] all = dir.listFiles();
+        if (all == null || all.length == 0) return null;
+
+        // name of the stub we created during decrypt
+        String baseName = currentModifyEncryptedFileName
+                .replace(" (Encrypted)", "")
+                .replace(".enc", "");
+        File stub = new File(dir, baseName + getExtension(all));  // keep extension if present
+
+        // separate “stub” from “everything else”
+        List<File> others = new ArrayList<>();
+        for (File f : all) {
+            if (!f.getName().equals(stub.getName())) others.add(f);
+        }
+
+        File newest;
+        if (!others.isEmpty()) {     // we have a user‑saved copy → use it
+            newest = Collections.max(others, Comparator.comparingLong(File::lastModified));
+        } else {                     // user overwrote the stub → use stub
+            newest = stub;
+        }
+
+        Log.d("VaultLite", "Final file selected for encryption: " + newest.getAbsolutePath());
+        return newest;
+    }
+
+    private String getExtension(File[] files) {
+        // grabs .mp4 / .txt / .pdf from the first entry – good enough for our case
+        for (File f : files) {
+            String name = f.getName();
+            int dot = name.lastIndexOf('.');
+            if (dot > 0) return name.substring(dot);
+        }
+        return "";   // fallback
+    }
+
+    private void wipeCache() {
+        File cacheDir = getCacheDir();          // /data/data/your.pkg/cache
+        if (cacheDir != null && cacheDir.isDirectory()) {
+            for (File f : cacheDir.listFiles()) {
+                deleteRecursive(f);             // handles files *and* folders
+            }
+        }
+    }
+
+    private void deleteRecursive(File f) {
+        if (f == null || !f.exists()) return;
+
+        if (f.isDirectory()) {
+            File[] kids = f.listFiles();
+            if (kids != null) {
+                for (File child : kids) deleteRecursive(child);
+            }
+        }
+        f.delete();                             // last step: remove file OR empty dir
+    }
+
+    private void showPasswordPromptForViewing(String encryptedFileName) {
+        EditText input = new EditText(this);
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+
+        new AlertDialog.Builder(this)
+                .setTitle("Enter password to view")
+                .setView(input)
+                .setPositiveButton("OK", (d, w) ->
+                        viewEncryptedFile(encryptedFileName, input.getText().toString()))
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void viewEncryptedFile(String encryptedDisplayName, String password) {
+
+        String baseName = encryptedDisplayName
+                .replace(" (Encrypted)", "")
+                .replace(".enc", "");
+        File encFile  = new File(getFilesDir(), baseName + ".enc");
+
+        File tempDir  = new File(getCacheDir(), "view");
+        if (!tempDir.exists()) tempDir.mkdirs();
+
+        File tempFile = new File(tempDir, baseName);   // same extension as original
+
+        String decoyKey = baseName + ".enc";
+
+        Uri decoy = DecoyManager.getDecoyFileIfMatch(
+                this,
+                decoyKey,
+                password);
+
+        if (decoy != null) {
+            openFileUri(decoy);
+            return;
+        }
+
+        CardView  progressContainer = findViewById(R.id.progress_container);
+        ProgressBar progressBar     = findViewById(R.id.progressBar);
+        TextView  progressText      = findViewById(R.id.progressText);
+        View      progressOverlay   = findViewById(R.id.progress_overlay);
+
+        progressOverlay.setVisibility(View.VISIBLE);
+        progressContainer.setVisibility(View.VISIBLE);
+        progressBar.setProgress(0);
+        progressText.setText("Decrypting: 0%");
+
+
+        Executor executor = Executors.newSingleThreadExecutor();
+        Handler  handler  = new Handler(Looper.getMainLooper());
+
+        executor.execute(() -> {
+            try {
+
+                CryptoUtils.decryptFile(encFile, tempFile, password, prog -> {
+                    handler.post(() -> {
+                        progressBar.setProgress(prog);
+                        progressText.setText("Decrypting: " + prog + "%");
+                    });
+                });
+
+                // ╔═ Done → hide overlay & open viewer on UI thread
+                handler.post(() -> {
+                    progressOverlay.setVisibility(View.GONE);
+                    progressContainer.setVisibility(View.GONE);
+
+                    Uri uri = FileProvider.getUriForFile(
+                            this, getPackageName() + ".provider", tempFile);
+
+                    String mime = URLConnection
+                            .guessContentTypeFromName(tempFile.getName());
+                    if (mime == null) mime = "*/*";
+
+                    Intent view = new Intent(Intent.ACTION_VIEW)
+                            .setDataAndType(uri, mime)
+                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+
+                    try {
+                        startActivity(Intent.createChooser(view, "Open with"));
+                    } catch (ActivityNotFoundException e) {
+                        Toast.makeText(this,
+                                "No app found to open this file",
+                                Toast.LENGTH_LONG).show();
+                    }
+
+                    // Auto-purge after 2 min
+                    new Handler(Looper.getMainLooper()).postDelayed(() -> {
+                        if (tempFile.exists()) tempFile.delete();
+                    }, 120_000);
+                });
+
+            } catch (Exception ex) {
+                ex.printStackTrace();
+                handler.post(() -> {
+                    progressOverlay.setVisibility(View.GONE);
+                    progressContainer.setVisibility(View.GONE);
+                    Toast.makeText(this,
+                            "Unable to view file: " + ex.getMessage(),
+                            Toast.LENGTH_LONG).show();
+                });
+            }
+        });
+    }
+
+    private void openFilePicker() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        intent.putExtra(Intent.EXTRA_LOCAL_ONLY, true);
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        intent.addFlags(Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        startActivityForResult(intent, PICK_FILE_REQUEST_CODE);
+    }
+
+    private void openFileUri(Uri uri) {
+        Intent intent = new Intent(Intent.ACTION_VIEW)
+                .setData(uri)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+
+        try {
+            startActivity(Intent.createChooser(intent, "Open with"));
+        } catch (ActivityNotFoundException e) {
+            Toast.makeText(this, "No app can open this file", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void checkForMasterPassword(Uri uri, String fileName, boolean isCameraCapture) {
+        String savedPassword = MasterPasswordManager.getMasterPassword(this);
+
+        if (savedPassword != null) {
+            deleteOriginalRequested = false;
+            encryptSelectedFile(uri, fileName, savedPassword);
+
+        } else if (MasterPasswordManager.isMasterPasswordDeclined(this)) {
+            // User already said NO previously
+            showPasswordPrompt(uri, fileName, isCameraCapture);
+
+        } else {
+            // Ask user for enabling master password
+            new AlertDialog.Builder(this)
+                    .setTitle("Use One Password for All Files?")
+                    .setMessage("Would you like to set a single strong password to use for encrypting all files from now on? You’ll only need to enter it once.")
+                    .setPositiveButton("Yes", (dialog, which) -> {
+                        showSetMasterPasswordPrompt(uri, fileName, isCameraCapture);
+                    })
+                    .setNegativeButton("No", (dialog, which) -> {
+                        MasterPasswordManager.setDeclined(MainActivity.this);
+                        showPasswordPrompt(uri, fileName, isCameraCapture);
+                    })
+                    .setCancelable(false)
+                    .show();
+        }
+    }
+    private void showSetMasterPasswordPrompt(Uri fileUri, String fileName, boolean isCameraCapture) {
+        View view = getLayoutInflater().inflate(R.layout.dialog_set_password, null);
+        EditText pwdInput = view.findViewById(R.id.passwordInput);
+        ProgressBar bar = view.findViewById(R.id.strengthBar);
+        TextView label = view.findViewById(R.id.strengthLabel);
+
+        PasswordStrengthMeter.attach(pwdInput, bar, label);
+
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("Set Strong Password")
+                .setView(view)
+                .setCancelable(false)
+                .setNegativeButton("Cancel", (d, w) -> d.cancel())
+                .create();
+
+        dialog.setButton(AlertDialog.BUTTON_POSITIVE, "Set Password", (d, w) -> {
+            // Overridden below to prevent auto-dismiss
+        });
+
+        dialog.setOnShowListener(dlg -> {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+                String password = pwdInput.getText().toString().trim();
+                PasswordStrengthMeter.Strength strength = PasswordStrengthMeter.evaluate(password);
+
+                if (password.isEmpty()) {
+                    Toast.makeText(this, "Password cannot be empty.", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+
+                if (strength == PasswordStrengthMeter.Strength.WEAK ||
+                        strength == PasswordStrengthMeter.Strength.TOO_SHORT ||
+                        strength == PasswordStrengthMeter.Strength.MEDIUM) {
+
+                    Toast.makeText(this, "Please choose a strong password.", Toast.LENGTH_LONG).show();
+                    return;
+                }
+
+                // ✅ Password is strong, save it
+                MasterPasswordManager.saveMasterPassword(this, password);
+
+                // ✅ Ask whether to delete the original file (like in regular prompt)
+                if (isCameraCapture) {
+                    deleteOriginalRequested = false;
+                    encryptSelectedFile(fileUri, fileName, password);
+                    dialog.dismiss();
+                } else {
+                    new AlertDialog.Builder(this)
+                            .setTitle("Delete original file?")
+                            .setMessage("Do you want to delete the original file after encryption?")
+                            .setPositiveButton("Yes, delete", (d2, w2) -> {
+                                deleteOriginalRequested = true;
+                                encryptSelectedFile(fileUri, fileName, password);
+                            })
+                            .setNegativeButton("No, keep it", (d2, w2) -> {
+                                deleteOriginalRequested = false;
+                                encryptSelectedFile(fileUri, fileName, password);
+                            })
+                            .setOnDismissListener(d2 -> dialog.dismiss())
+                            .show();
+                }
+            });
+        });
+
+        dialog.show();
     }
 
 }
