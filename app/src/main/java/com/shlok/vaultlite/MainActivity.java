@@ -54,8 +54,10 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 import android.Manifest;
@@ -380,6 +382,33 @@ public class MainActivity extends AppCompatActivity {
                     progressContainer.setVisibility(View.GONE);
                     addFileToList(encryptedFile);
                     Toast.makeText(MainActivity.this, "Encryption complete", Toast.LENGTH_SHORT).show();
+
+                    // ✅ ✅ ✅ ADD THIS BLOCK ↓↓↓
+                    String masterPassword = MasterPasswordManager.getMasterPassword(this);
+                    if (masterPassword != null && masterPassword.equals(password)) {
+                        try {
+                            MasterKey masterKey = new MasterKey.Builder(this)
+                                    .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+                                    .build();
+
+                            SharedPreferences prefs = EncryptedSharedPreferences.create(
+                                    this,
+                                    "vaultlite_master_pref",
+                                    masterKey,
+                                    EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                                    EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+                            );
+
+                            Set<String> existing = prefs.getStringSet("master_encrypted_files", new HashSet<>());
+                            Set<String> updated = new HashSet<>(existing);
+                            updated.add(fileName + ".enc");  // store full filename
+                            prefs.edit().putStringSet("master_encrypted_files", updated).apply();
+
+                        } catch (Exception e) {
+                            e.printStackTrace();
+                        }
+                    }
+                    // ✅ ✅ ✅ END BLOCK
 
                     if (deleteOriginalRequested) {
                         deleteOriginalFile(uri);
@@ -1361,6 +1390,7 @@ public class MainActivity extends AppCompatActivity {
                     .show();
         }
     }
+
     private void showSetMasterPasswordPrompt(Uri fileUri, String fileName, boolean isCameraCapture) {
         View view = getLayoutInflater().inflate(R.layout.dialog_set_password, null);
         EditText pwdInput = view.findViewById(R.id.passwordInput);

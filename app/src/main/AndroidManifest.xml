@@ -31,6 +31,7 @@
         <activity android:name=".DecoyPasswordActivity" android:exported="false" />
         <activity android:name=".EmergencySetupActivity" android:exported="false" />
         <activity android:name=".ExportFromDriveActivity" />
+        <activity android:name=".MasterPasswordSettingsActivity" />
 
         <activity android:name=".MainActivity"
             android:exported="true">

@@ -73,6 +73,18 @@ public class FeaturesActivity extends AppCompatActivity {
                         .setPositiveButton("OK", null)
                         .show());
 
+        Button masterPasswordBtn = findViewById(R.id.btn_master_password);
+        masterPasswordBtn.setOnClickListener(v ->
+                startActivity(new Intent(this, MasterPasswordSettingsActivity.class)));
+
+        ImageView infoMasterPassword = findViewById(R.id.info_master_password);
+        infoMasterPassword.setOnClickListener(v ->
+                new AlertDialog.Builder(this)
+                        .setTitle("Master Password Mode")
+                        .setMessage("Use one strong password for all new files. You can manage or turn it off here.")
+                        .setPositiveButton("OK", null)
+                        .show());
+
     }
 
     @Override

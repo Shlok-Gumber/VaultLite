@@ -59,27 +59,6 @@ public class MasterPasswordManager {
         }
     }
 
-    public static void disableMasterPassword(Context context) {
-        try {
-            MasterKey masterKey = new MasterKey.Builder(context)
-                    .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-                    .build();
-
-            SharedPreferences prefs = EncryptedSharedPreferences.create(
-                    context,
-                    PREF_NAME,
-                    masterKey,
-                    EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-                    EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-            );
-
-            prefs.edit()
-                    .clear()
-                    .apply();
-        } catch (Exception e) {
-            e.printStackTrace();
-        }
-    }
     public static boolean isMasterPasswordDeclined(Context context) {
         try {
             MasterKey masterKey = new MasterKey.Builder(context)
@@ -117,6 +96,31 @@ public class MasterPasswordManager {
             );
 
             prefs.edit().putBoolean(KEY_DECLINED, true).apply();
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+    }
+
+    public static void disableMasterPassword(Context context) {
+        try {
+            MasterKey masterKey = new MasterKey.Builder(context)
+                    .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+                    .build();
+
+            SharedPreferences prefs = EncryptedSharedPreferences.create(
+                    context,
+                    PREF_NAME,
+                    masterKey,
+                    EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                    EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+            );
+
+            prefs.edit()
+                    .putBoolean(KEY_ENABLED, false)
+                    .putBoolean(KEY_DECLINED, true) // 👈 Add this line
+                    .remove(KEY_PASSWORD)
+                    .apply();
+
         } catch (Exception e) {
             e.printStackTrace();
         }
