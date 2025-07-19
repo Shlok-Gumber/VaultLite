@@ -204,6 +204,9 @@ public class MainActivity extends AppCompatActivity {
             @Override public void onShareClick  (String f) { showPasswordPromptForSharing (f); }
             @Override public void onViewClick   (String f) { showPasswordPromptForViewing (f); }
             @Override public void onRenameClick(String f) { showRenameDialog(f); }
+            @Override public void onRePasswordClick(String f) { handleRePassword(f);
+            }
+
         });
         listView.setAdapter(adapter);
         loadEncryptedFiles();
@@ -380,6 +383,7 @@ public class MainActivity extends AppCompatActivity {
                 handler.post(() -> {
                     progressOverlay.setVisibility(View.GONE);
                     progressContainer.setVisibility(View.GONE);
+                    Log.d("VaultLite", "Encrypted file created: " + encryptedFile.getAbsolutePath() + ", exists=" + encryptedFile.exists());
                     addFileToList(encryptedFile);
                     Toast.makeText(MainActivity.this, "Encryption complete", Toast.LENGTH_SHORT).show();
 
@@ -1455,6 +1459,82 @@ public class MainActivity extends AppCompatActivity {
         });
 
         dialog.show();
+    }
+
+    private void handleRePassword(String fileName) {
+        AlertDialog.Builder builder = new AlertDialog.Builder(this);
+        builder.setTitle("Enter Master Password");
+
+        final EditText input = new EditText(this);
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        builder.setView(input);
+
+        builder.setPositiveButton("Next", (dialog, which) -> {
+            String masterPassword = input.getText().toString();
+
+            if (!MasterPasswordManager.verifyMasterPassword(this, masterPassword)) {
+                Toast.makeText(this, "Incorrect master password", Toast.LENGTH_SHORT).show();
+                return;
+            }
+
+            // Ask for new password
+            AlertDialog.Builder newPassDialog = new AlertDialog.Builder(this);
+            newPassDialog.setTitle("Set New Password for File");
+
+            final EditText newPassInput = new EditText(this);
+            newPassInput.setHint("New Password");
+            newPassInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+            newPassDialog.setView(newPassInput);
+
+            newPassDialog.setPositiveButton("Encrypt", (d, w) -> {
+                String newPassword = newPassInput.getText().toString().trim();
+
+                if (newPassword.isEmpty()) {
+                    Toast.makeText(this, "Password cannot be empty", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+
+                try {
+                    // ✅ Remove suffix and ensure .enc is preserved
+                    String actualFileName = fileName.replace(" (Encrypted)", "").trim();
+                    if (!actualFileName.endsWith(".enc")) {
+                        actualFileName += ".enc";
+                    }
+
+                    File encryptedFile = new File(getFilesDir(), actualFileName);
+                    Log.d("DEBUG", "originalFile: " + encryptedFile.getAbsolutePath() + ", exists=" + encryptedFile.exists());
+
+                    if (!encryptedFile.exists()) {
+                        Toast.makeText(this, "Original file not found", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+
+                    File decryptedTemp = File.createTempFile("decrypted_", null, getCacheDir());
+
+                    // ✅ Decrypt with master password
+                    CryptoUtils.decryptFile(encryptedFile, decryptedTemp, masterPassword, null);
+
+                    // ✅ Re-encrypt with new password
+                    CryptoUtils.encryptFile(decryptedTemp, encryptedFile, newPassword, null);
+                    decryptedTemp.delete();
+
+                    // ✅ Remove from master list
+                    MasterPasswordManager.removeFileFromMasterList(this, actualFileName);
+
+                    Toast.makeText(this, "Re-passworded successfully", Toast.LENGTH_SHORT).show();
+
+                } catch (Exception e) {
+                    e.printStackTrace();
+                    Toast.makeText(this, "Error: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                }
+            });
+
+            newPassDialog.setNegativeButton("Cancel", null);
+            newPassDialog.show();
+        });
+
+        builder.setNegativeButton("Cancel", null);
+        builder.show();
     }
 
 }

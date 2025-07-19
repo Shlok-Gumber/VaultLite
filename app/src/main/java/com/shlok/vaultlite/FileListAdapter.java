@@ -1,9 +1,7 @@
 package com.shlok.vaultlite;
 
 import android.content.Context;
-import android.net.Uri;
 import android.view.LayoutInflater;
-import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.*;
@@ -18,11 +16,12 @@ public class FileListAdapter extends ArrayAdapter<String> {
 
     public interface FileActionListener {
         void onDecryptClick(String fileName);
-        void onDeleteClick(String fileName);  // 👈 Add this
+        void onDeleteClick(String fileName);
         void onModifyClick(String fileName);
         void onShareClick(String fileName);
         void onViewClick(String fileName);
         void onRenameClick(String fileName);
+        void onRePasswordClick(String fileName);
     }
 
     public FileListAdapter(Context context, ArrayList<String> fileNames, FileActionListener listener) {
@@ -48,31 +47,47 @@ public class FileListAdapter extends ArrayAdapter<String> {
         buttonMenu.setOnClickListener(v -> {
             PopupMenu popup = new PopupMenu(context, buttonMenu);
             popup.inflate(R.menu.file_menu);
+
+            // Clean filename to normalize suffix
+            String cleanFileName = fileName.replace(" (Encrypted)", "").trim();
+            if (!cleanFileName.endsWith(".enc")) {
+                cleanFileName += ".enc";
+            }
+
+            boolean isMasterModeOn = MasterPasswordManager.getMasterPassword(context) != null;
+            boolean isEncryptedWithMaster = MasterPasswordManager.isFileEncryptedWithMaster(context, cleanFileName);
+
+            if (isMasterModeOn || !isEncryptedWithMaster) {
+                popup.getMenu().removeItem(R.id.action_repassword);
+            }
+
             popup.setOnMenuItemClickListener(item -> {
-                if (item.getItemId() == R.id.action_decrypt) {
+                int itemId = item.getItemId();
+                if (itemId == R.id.action_decrypt) {
                     listener.onDecryptClick(fileName);
                     return true;
-                } else if (item.getItemId() == R.id.action_delete) {
+                } else if (itemId == R.id.action_delete) {
                     listener.onDeleteClick(fileName);
                     return true;
-                } else if (item.getItemId() == R.id.action_modify_decrypt) {
+                } else if (itemId == R.id.action_modify_decrypt) {
                     listener.onModifyClick(fileName);
                     return true;
-                }
-                else if (item.getItemId() == R.id.action_view) {
+                } else if (itemId == R.id.action_view) {
                     listener.onViewClick(fileName);
                     return true;
-                }
-                else if (item.getItemId() == R.id.action_share) {
+                } else if (itemId == R.id.action_share) {
                     listener.onShareClick(fileName);
                     return true;
-                }
-                else if (item.getItemId() == R.id.action_rename) {
+                } else if (itemId == R.id.action_rename) {
                     listener.onRenameClick(fileName);
+                    return true;
+                } else if (itemId == R.id.action_repassword) {
+                    listener.onRePasswordClick(fileName);
                     return true;
                 }
                 return false;
             });
+
             popup.show();
         });
 

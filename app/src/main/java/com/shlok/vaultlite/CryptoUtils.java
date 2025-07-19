@@ -1,5 +1,7 @@
 package com.shlok.vaultlite;
 
+import android.content.Context;
+
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -119,4 +121,12 @@ public class CryptoUtils {
     public interface ProgressCallback {
         void onProgress(int percent);
     }
+
+    public static File decryptToTempFile(File inputFile, String password, Context context) throws Exception {
+        File tempFile = File.createTempFile("vaultlite_decrypted_", ".tmp", context.getCacheDir());
+        decryptFile(inputFile, tempFile, password, null); // no progress callback needed here
+        return tempFile;
+    }
+
+
 }

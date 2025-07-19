@@ -2,9 +2,14 @@ package com.shlok.vaultlite;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.util.Log;
 
 import androidx.security.crypto.EncryptedSharedPreferences;
 import androidx.security.crypto.MasterKey;
+
+import java.util.HashSet;
+import java.util.Set;
+
 
 public class MasterPasswordManager {
 
@@ -118,11 +123,80 @@ public class MasterPasswordManager {
             prefs.edit()
                     .putBoolean(KEY_ENABLED, false)
                     .putBoolean(KEY_DECLINED, true) // 👈 Add this line
-                    .remove(KEY_PASSWORD)
                     .apply();
 
         } catch (Exception e) {
             e.printStackTrace();
+        }
+    }
+
+    public static void removeFileFromMasterList(Context context, String fileName) {
+        try {
+            MasterKey masterKey = new MasterKey.Builder(context)
+                    .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+                    .build();
+
+            SharedPreferences mpPrefs = EncryptedSharedPreferences.create(
+                    context,
+                    "vaultlite_master_pref",
+                    masterKey,
+                    EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                    EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+            );
+
+            Set<String> current = new HashSet<>(mpPrefs.getStringSet("master_encrypted_files", new HashSet<>()));
+            current.remove(fileName);
+            mpPrefs.edit().putStringSet("master_encrypted_files", current).apply();
+
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+    }
+
+    public static boolean verifyMasterPassword(Context context, String inputPassword) {
+        try {
+            MasterKey masterKey = new MasterKey.Builder(context)
+                    .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+                    .build();
+
+            SharedPreferences prefs = EncryptedSharedPreferences.create(
+                    context,
+                    PREF_NAME,
+                    masterKey,
+                    EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                    EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+            );
+
+            String saved = prefs.getString(KEY_PASSWORD, null);
+
+            return saved != null && saved.equals(inputPassword);
+
+        } catch (Exception e) {
+            e.printStackTrace();
+            return false;
+        }
+    }
+
+    public static boolean isFileEncryptedWithMaster(Context context, String fileName) {
+        try {
+            MasterKey masterKey = new MasterKey.Builder(context)
+                    .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+                    .build();
+
+            SharedPreferences prefs = EncryptedSharedPreferences.create(
+                    context,
+                    PREF_NAME,
+                    masterKey,
+                    EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                    EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+            );
+
+            Set<String> masterFiles = prefs.getStringSet("master_encrypted_files", new HashSet<>());
+            return masterFiles.contains(fileName);
+
+        } catch (Exception e) {
+            e.printStackTrace();
+            return false;
         }
     }
 
