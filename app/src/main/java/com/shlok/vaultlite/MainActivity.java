@@ -1368,6 +1368,17 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void checkForMasterPassword(Uri uri, String fileName, boolean isCameraCapture) {
+        File existingEncryptedFile = new File(getFilesDir(), fileName + ".enc");
+
+        if (existingEncryptedFile.exists()) {
+            new AlertDialog.Builder(this)
+                    .setTitle("Duplicate File Detected")
+                    .setMessage("A file with the same name already exists in encrypted form. Please rename the file or choose a different one.")
+                    .setPositiveButton("OK", null)
+                    .show();
+            return;
+        }
+
         String savedPassword = MasterPasswordManager.getMasterPassword(this);
 
         if (savedPassword != null) {
