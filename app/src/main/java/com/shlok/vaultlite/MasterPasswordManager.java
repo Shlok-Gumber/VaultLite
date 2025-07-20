@@ -32,10 +32,13 @@ public class MasterPasswordManager {
                     EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
             );
 
-            prefs.edit()
-                    .putString(KEY_PASSWORD, password)
-                    .putBoolean(KEY_ENABLED, true)
-                    .apply();
+            // Only save if not already enabled
+            if (!prefs.getBoolean(KEY_ENABLED, false)) {
+                prefs.edit()
+                        .putString(KEY_PASSWORD, password)
+                        .putBoolean(KEY_ENABLED, true)
+                        .apply();
+            }
 
         } catch (Exception e) {
             e.printStackTrace();
@@ -197,6 +200,26 @@ public class MasterPasswordManager {
         } catch (Exception e) {
             e.printStackTrace();
             return false;
+        }
+    }
+
+    public static void clearDeclined(Context context) {
+        try {
+            MasterKey masterKey = new MasterKey.Builder(context)
+                    .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+                    .build();
+
+            SharedPreferences prefs = EncryptedSharedPreferences.create(
+                    context,
+                    PREF_NAME,
+                    masterKey,
+                    EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                    EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+            );
+
+            prefs.edit().putBoolean(KEY_DECLINED, false).apply();
+        } catch (Exception e) {
+            e.printStackTrace();
         }
     }
 

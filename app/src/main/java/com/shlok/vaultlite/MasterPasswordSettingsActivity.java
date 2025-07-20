@@ -1,14 +1,22 @@
 package com.shlok.vaultlite;
 
-import android.content.Context;
+import android.app.AlertDialog;
+import android.content.DialogInterface;
 import android.content.SharedPreferences;
 import android.os.Bundle;
+import android.text.InputType;
 import android.view.View;
-import android.widget.*;
-import androidx.appcompat.app.AlertDialog;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.TextView;
+import android.widget.Toast;
+
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.security.crypto.EncryptedSharedPreferences;
 import androidx.security.crypto.MasterKey;
+
 import java.io.File;
 import java.io.IOException;
 import java.security.GeneralSecurityException;
@@ -17,10 +25,9 @@ import java.util.Set;
 
 public class MasterPasswordSettingsActivity extends AppCompatActivity {
 
-    private SharedPreferences encryptedPrefs;
-    private LinearLayout listLayout;
-    private Button turnOffButton;
     private TextView statusText;
+    private Button toggleButton;
+    private LinearLayout listLayout;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -28,78 +35,96 @@ public class MasterPasswordSettingsActivity extends AppCompatActivity {
         setContentView(R.layout.activity_master_password_settings);
 
         statusText = findViewById(R.id.statusText);
-        turnOffButton = findViewById(R.id.turnOffButton);
+        toggleButton = findViewById(R.id.turnOffButton); // Rename in XML if needed
         listLayout = findViewById(R.id.listLayout);
 
-        try {
-            MasterKey masterKey = new MasterKey.Builder(this)
-                    .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-                    .build();
+        updateUI();
 
-            encryptedPrefs = EncryptedSharedPreferences.create(
-                    this,
-                    "vault_prefs",
-                    masterKey,
-                    EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-                    EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-            );
-        } catch (GeneralSecurityException | IOException e) {
-            Toast.makeText(this, "Secure prefs error", Toast.LENGTH_SHORT).show();
-            finish();
-            return;
-        }
+        toggleButton.setOnClickListener(v -> {
+            if (MasterPasswordManager.getMasterPassword(this) != null) {
+                showDisableConfirmationDialog();
+            } else {
+                showEnableDialog();
+            }
+        });
 
+        loadEncryptedFiles();
+    }
+
+    private void updateUI() {
         boolean masterEnabled = MasterPasswordManager.getMasterPassword(this) != null;
 
         if (!masterEnabled) {
             statusText.setText("Master Password Mode is currently OFF.");
-            turnOffButton.setEnabled(false);
+            toggleButton.setText("Turn ON");
         } else {
             statusText.setText("Master Password Mode is currently ON.");
-            turnOffButton.setEnabled(true);
+            toggleButton.setText("Turn OFF");
         }
 
-        turnOffButton.setOnClickListener(v -> showConfirmationDialog());
         loadEncryptedFiles();
     }
 
-    private void showConfirmationDialog() {
+    private void showEnableDialog() {
+        View view = getLayoutInflater().inflate(R.layout.dialog_set_password, null);
+        EditText pwdInput = view.findViewById(R.id.passwordInput);
+        ProgressBar bar = view.findViewById(R.id.strengthBar);
+        TextView label = view.findViewById(R.id.strengthLabel);
+
+        PasswordStrengthMeter.attach(pwdInput, bar, label); // attach meter
+
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("Set Master Password")
+                .setView(view)
+                .setCancelable(false)
+                .setNegativeButton("Cancel", (d, w) -> d.cancel())
+                .create();
+
+        dialog.setButton(AlertDialog.BUTTON_POSITIVE, "Enable", (d, w) -> {
+            // Overridden below to prevent auto-dismiss
+        });
+
+        dialog.setOnShowListener(dlg -> {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+                String password = pwdInput.getText().toString().trim();
+                PasswordStrengthMeter.Strength strength = PasswordStrengthMeter.evaluate(password);
+
+                if (password.isEmpty()) {
+                    Toast.makeText(this, "Password cannot be empty.", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+
+                if (strength == PasswordStrengthMeter.Strength.TOO_SHORT ||
+                        strength == PasswordStrengthMeter.Strength.WEAK ||
+                        strength == PasswordStrengthMeter.Strength.MEDIUM) {
+
+                    Toast.makeText(this, "Please choose a strong password.", Toast.LENGTH_LONG).show();
+                    return;
+                }
+
+                MasterPasswordManager.saveMasterPassword(this, password);
+                MasterPasswordManager.clearDeclined(this);
+                Toast.makeText(this, "Master Password Enabled.", Toast.LENGTH_SHORT).show();
+                updateUI();
+                dialog.dismiss();
+            });
+        });
+
+        dialog.show();
+    }
+
+
+    private void showDisableConfirmationDialog() {
         new AlertDialog.Builder(this)
-                .setTitle("Turn Off Master Password")
-                .setMessage("Are you sure you want to disable the master password? All future file additions will require manual password entry.")
-                .setPositiveButton("Yes", (dialog, which) -> disableMasterPassword())
+                .setTitle("Disable Master Password?")
+                .setMessage("Are you sure you want to disable Master Password Mode? This will affect all associated files.")
+                .setPositiveButton("Disable", (dialog, which) -> {
+                    MasterPasswordManager.disableMasterPassword(this);
+                    Toast.makeText(this, "Master Password Disabled.", Toast.LENGTH_SHORT).show();
+                    updateUI();
+                })
                 .setNegativeButton("Cancel", null)
                 .show();
-    }
-
-    private void disableMasterPassword() {
-        // Remove master password from both pref files
-        encryptedPrefs.edit().remove("master_password").apply();
-        MasterPasswordManager.disableMasterPassword(this); // <- This is critical
-
-        // Remove list of files encrypted with master password
-        try {
-            MasterKey masterKey = new MasterKey.Builder(this)
-                    .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-                    .build();
-
-            SharedPreferences mpPrefs = EncryptedSharedPreferences.create(
-                    this,
-                    "vaultlite_master_pref",
-                    masterKey,
-                    EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-                    EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-            );
-        } catch (Exception e) {
-            e.printStackTrace();
-            Toast.makeText(this, "Error clearing MP list", Toast.LENGTH_SHORT).show();
-        }
-
-        Toast.makeText(this, "Master Password Mode disabled", Toast.LENGTH_SHORT).show();
-        statusText.setText("Master Password Mode is now OFF.");
-        turnOffButton.setEnabled(false);
-        listLayout.removeAllViews();
-        loadEncryptedFiles();
     }
 
     private void loadEncryptedFiles() {
