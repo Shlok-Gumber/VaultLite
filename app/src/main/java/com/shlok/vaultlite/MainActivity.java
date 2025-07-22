@@ -196,6 +196,8 @@ public class MainActivity extends AppCompatActivity {
         FloatingActionButton fab  = findViewById(R.id.fab_add_file);
         Button featuresButton     = findViewById(R.id.btn_features);
         Button finishButton       = findViewById(R.id.button_finish);
+        Button btnAccount         = findViewById(R.id.btn_account);
+
 
         adapter = new FileListAdapter(this, fileNames, new FileListAdapter.FileActionListener() {
             @Override public void onDecryptClick(String f) { showPasswordPromptForDecryption(f); }
@@ -238,6 +240,11 @@ public class MainActivity extends AppCompatActivity {
 
         featuresButton.setOnClickListener(v ->
                 startActivity(new Intent(MainActivity.this, FeaturesActivity.class)));
+
+        btnAccount.setOnClickListener(v -> {
+            Intent intent = new Intent(MainActivity.this, AccountActivity.class);
+            startActivity(intent);
+        });
 
         finishButton.setOnClickListener(v -> {
             if (currentModifyEncryptedFileName == null) return;

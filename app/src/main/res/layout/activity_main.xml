@@ -134,6 +134,18 @@
             app:layout_constraintEnd_toEndOf="parent" />
 
         <!-- Features Button -->
+
+        <!-- Account Button (left) -->
+        <Button
+            android:id="@+id/btn_account"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Account"
+            android:layout_marginStart="16dp"
+            app:layout_constraintBottom_toBottomOf="parent"
+            app:layout_constraintTop_toTopOf="parent"
+            app:layout_constraintStart_toStartOf="parent" />
+
         <Button
             android:id="@+id/btn_features"
             android:layout_width="wrap_content"
