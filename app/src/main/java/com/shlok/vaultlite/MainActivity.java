@@ -30,6 +30,7 @@ import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.cardview.widget.CardView;
 import androidx.core.app.ActivityCompat;
@@ -74,8 +75,6 @@ public class MainActivity extends AppCompatActivity {
     private static final int FEATURE_PICK_FILE_CODE   = 42;
     private static final int CAPTURE_PHOTO_REQUEST    = 43;
     private File tempCameraFile;
-    private static final int CAPTURE_PHOTO_REQUEST_CODE = 43;
-    private File tempCapturedPhotoFile;
 
 
 
@@ -91,21 +90,46 @@ public class MainActivity extends AppCompatActivity {
     private String currentModifyPassword;
     private static final int REQ_CAMERA_PERM = 99;
 
-
-
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
 
+        getWindow().setFlags(
+                WindowManager.LayoutParams.FLAG_SECURE,
+                WindowManager.LayoutParams.FLAG_SECURE
+        );
+
+        try {
+            Intent intent = getIntent();
+            if (intent != null) {
+                String action = intent.getAction();
+                String type = intent.getType();
+
+                if (Intent.ACTION_SEND.equals(action) && type != null && type.startsWith("image/")) {
+                    handleSendImage(intent);
+                } else if (Intent.ACTION_SEND_MULTIPLE.equals(action) && type != null && type.startsWith("image/")) {
+                    handleSendMultipleImages(intent);
+                }
+            }
+        } catch (Exception e) {
+            e.printStackTrace();
+            Toast.makeText(this, "Failed to handle shared image", Toast.LENGTH_SHORT).show();
+        }
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
-                    != PackageManager.PERMISSION_GRANTED) {
-                ActivityCompat.requestPermissions(this,
-                        new String[]{Manifest.permission.POST_NOTIFICATIONS}, 100);
+            try {
+                if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                        != PackageManager.PERMISSION_GRANTED) {
+                    ActivityCompat.requestPermissions(this,
+                            new String[]{Manifest.permission.POST_NOTIFICATIONS}, 100);
+                }
+            } catch (Exception e) {
+                e.printStackTrace();
             }
         }
 
+        // ===== FCM username setup
         FirebaseFirestore db = FirebaseFirestore.getInstance();
 
         try {
@@ -124,7 +148,6 @@ public class MainActivity extends AppCompatActivity {
             String savedUsername = securePrefs.getString("fcm_username", null);
 
             if (savedUsername == null) {
-                // Setup dialog and get reference
                 EditText input = new EditText(this);
                 input.setHint("Enter a unique username");
                 input.setInputType(InputType.TYPE_CLASS_TEXT);
@@ -134,13 +157,12 @@ public class MainActivity extends AppCompatActivity {
                         .setMessage("Enter a username to register your device for remote upload.")
                         .setView(input)
                         .setCancelable(false)
-                        .setPositiveButton("Save", null) // override later
+                        .setPositiveButton("Save", null)
                         .create();
 
                 dialog.setOnShowListener(dialogInterface -> {
                     dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
                         String username = input.getText().toString().trim();
-
                         if (username.isEmpty()) {
                             Toast.makeText(this, "Username cannot be empty", Toast.LENGTH_SHORT).show();
                             return;
@@ -151,13 +173,13 @@ public class MainActivity extends AppCompatActivity {
                                     if (docSnapshot.exists()) {
                                         Toast.makeText(this, "Username already taken. Try another.", Toast.LENGTH_SHORT).show();
                                     } else {
-                                        // ✅ Username is unique
                                         securePrefs.edit().putString("fcm_username", username).apply();
                                         saveFcmTokenToFirestore(username);
                                         dialog.dismiss();
                                     }
                                 })
                                 .addOnFailureListener(e -> {
+                                    e.printStackTrace();
                                     Toast.makeText(this, "Error checking username: " + e.getMessage(), Toast.LENGTH_SHORT).show();
                                 });
                     });
@@ -166,85 +188,67 @@ public class MainActivity extends AppCompatActivity {
                 dialog.show();
 
             } else {
-                // Already saved, use it directly
                 saveFcmTokenToFirestore(savedUsername);
             }
 
         } catch (Exception e) {
             e.printStackTrace();
+            Toast.makeText(this, "Critical error: Secure storage unavailable", Toast.LENGTH_LONG).show();
         }
 
-
-        getWindow().setFlags(
-                WindowManager.LayoutParams.FLAG_SECURE,
-                WindowManager.LayoutParams.FLAG_SECURE);
-
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
-                != PackageManager.PERMISSION_GRANTED) {
-            ActivityCompat.requestPermissions(this,
-                    new String[]{Manifest.permission.CAMERA}, REQ_CAMERA_PERM);
-        }
-
+        // ===== UI Init
         initFab();
 
-        emptyText      = findViewById(R.id.text_empty);
-        listView       = findViewById(R.id.file_list_view);
-        progressBar    = findViewById(R.id.progressBar);
-        progressText   = findViewById(R.id.progressText);
+        emptyText       = findViewById(R.id.text_empty);
+        listView        = findViewById(R.id.file_list_view);
+        progressBar     = findViewById(R.id.progressBar);
+        progressText    = findViewById(R.id.progressText);
         progressOverlay = findViewById(R.id.progress_overlay);
 
-        FloatingActionButton fab  = findViewById(R.id.fab_add_file);
-        Button featuresButton     = findViewById(R.id.btn_features);
-        Button finishButton       = findViewById(R.id.button_finish);
-        Button btnAccount         = findViewById(R.id.btn_account);
-
+        FloatingActionButton fab = findViewById(R.id.fab_add_file);
+        Button featuresButton    = findViewById(R.id.btn_features);
+        Button finishButton      = findViewById(R.id.button_finish);
+        Button btnAccount        = findViewById(R.id.btn_account);
 
         adapter = new FileListAdapter(this, fileNames, new FileListAdapter.FileActionListener() {
-            @Override public void onDecryptClick(String f) { showPasswordPromptForDecryption(f); }
-            @Override public void onDeleteClick (String f) { showPasswordPromptForDeletion (f); }
-            @Override public void onModifyClick (String f) { showPasswordPromptForModifyDecrypt(f); }
-            @Override public void onShareClick  (String f) { showPasswordPromptForSharing (f); }
-            @Override public void onViewClick   (String f) { showPasswordPromptForViewing (f); }
-            @Override public void onRenameClick(String f) { showRenameDialog(f); }
-            @Override public void onRePasswordClick(String f) { handleRePassword(f);
-            }
-
+            @Override public void onDecryptClick(String f)        { showPasswordPromptForDecryption(f); }
+            @Override public void onDeleteClick(String f)         { showPasswordPromptForDeletion(f); }
+            @Override public void onModifyClick(String f)         { showPasswordPromptForModifyDecrypt(f); }
+            @Override public void onShareClick(String f)          { showPasswordPromptForSharing(f); }
+            @Override public void onViewClick(String f)           { showPasswordPromptForViewing(f); }
+            @Override public void onRenameClick(String f)         { showRenameDialog(f); }
+            @Override public void onRePasswordClick(String f)     { handleRePassword(f); }
         });
         listView.setAdapter(adapter);
         loadEncryptedFiles();
 
-        // ---------- storage permissions (unchanged) ----------
+        // ===== Scoped Storage Access Check
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             if (!Environment.isExternalStorageManager()) {
-                Intent i = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION);
-                i.setData(Uri.parse("package:" + getPackageName()));
-                startActivity(i);
-                Toast.makeText(this,
-                        "Please enable \"Allow all files\" for VaultLite, then return.",
-                        Toast.LENGTH_LONG).show();
+                showStorageAccessDialog();  // Prompt if full access needed
             }
         }
+
+        // ===== Storage Permissions (based on API level)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             requestPermissions(new String[]{
                     Manifest.permission.READ_MEDIA_IMAGES,
                     Manifest.permission.READ_MEDIA_VIDEO,
-                    Manifest.permission.READ_MEDIA_AUDIO}, 42);
+                    Manifest.permission.READ_MEDIA_AUDIO
+            }, 42);
         } else {
             requestPermissions(new String[]{
                     Manifest.permission.READ_EXTERNAL_STORAGE,
-                    Manifest.permission.WRITE_EXTERNAL_STORAGE}, 42);
+                    Manifest.permission.WRITE_EXTERNAL_STORAGE
+            }, 42);
         }
 
-        hideSystemBars();
-
-
+        // ===== Button Listeners
         featuresButton.setOnClickListener(v ->
                 startActivity(new Intent(MainActivity.this, FeaturesActivity.class)));
 
-        btnAccount.setOnClickListener(v -> {
-            Intent intent = new Intent(MainActivity.this, AccountActivity.class);
-            startActivity(intent);
-        });
+        btnAccount.setOnClickListener(v ->
+                startActivity(new Intent(MainActivity.this, AccountActivity.class)));
 
         finishButton.setOnClickListener(v -> {
             if (currentModifyEncryptedFileName == null) return;
@@ -260,11 +264,66 @@ public class MainActivity extends AppCompatActivity {
                         Toast.LENGTH_LONG).show();
                 return;
             }
+
             reencryptModifiedFile(currentModifyEncryptedFileName, newest, currentModifyPassword);
         });
 
         updateEmptyState();
     }
+
+
+    private void handleSendImage(Intent intent) {
+        Uri imageUri = intent.getParcelableExtra(Intent.EXTRA_STREAM);
+        if (imageUri != null) {
+            try {
+                getContentResolver().takePersistableUriPermission(
+                        imageUri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            } catch (SecurityException ignored) {}
+
+            String fileName = getFileNameFromUri(imageUri);
+            if (fileName != null && !fileName.trim().isEmpty()) {
+                checkForMasterPassword(imageUri, fileName, false);
+            } else {
+                Toast.makeText(this, "Invalid file name", Toast.LENGTH_SHORT).show();
+            }
+        } else {
+            Toast.makeText(this, "No image received", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void handleSendMultipleImages(Intent intent) {
+        ArrayList<Uri> imageUris = intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
+        if (imageUris != null && !imageUris.isEmpty()) {
+            for (Uri uri : imageUris) {
+                try {
+                    getContentResolver().takePersistableUriPermission(
+                            uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                } catch (SecurityException ignored) {}
+
+                String fileName = getFileNameFromUri(uri);
+                if (fileName != null && !fileName.trim().isEmpty()) {
+                    checkForMasterPassword(uri, fileName, false);
+                }
+            }
+        } else {
+            Toast.makeText(this, "No images received", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void showStorageAccessDialog() {
+        new AlertDialog.Builder(this)
+                .setTitle("Storage Permission Needed")
+                .setMessage("VaultLite needs access to manage your files. Please grant permission from settings.")
+                .setPositiveButton("Open Settings", (dialog, which) -> {
+                    Intent intent = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION);
+                    intent.setData(Uri.parse("package:" + getPackageName()));
+                    startActivity(intent);
+                })
+                .setNegativeButton("Cancel", null)
+                .setCancelable(false)
+                .show();
+    }
+
 
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
@@ -1102,6 +1161,16 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void openCamera() {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
+                != PackageManager.PERMISSION_GRANTED) {
+
+            // Ask permission (only when needed)
+            ActivityCompat.requestPermissions(this,
+                    new String[]{Manifest.permission.CAMERA}, REQ_CAMERA_PERM);
+            return;
+        }
+
+        // Permission granted — proceed to launch camera
         File dir = new File(getExternalFilesDir(Environment.DIRECTORY_PICTURES), "camera");
         if (!dir.exists()) dir.mkdirs();
 
@@ -1112,8 +1181,7 @@ public class MainActivity extends AppCompatActivity {
 
         Intent cam = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
         cam.putExtra(MediaStore.EXTRA_OUTPUT, uri);
-        cam.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-                | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        cam.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
 
         // Grant URI to all camera packages
         for (ResolveInfo ri : getPackageManager()
@@ -1128,6 +1196,21 @@ public class MainActivity extends AppCompatActivity {
             Toast.makeText(this, "No camera app found", Toast.LENGTH_SHORT).show();
         }
     }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, @NonNull String[] permissions, @NonNull int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+
+        if (requestCode == REQ_CAMERA_PERM) {
+            if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                openCamera(); // retry now that permission is granted
+            } else {
+                Toast.makeText(this, "Camera permission denied", Toast.LENGTH_SHORT).show();
+            }
+        }
+
+    }
+
 
     private void saveFcmTokenToFirestore(String username) {
         FirebaseMessaging.getInstance().getToken()

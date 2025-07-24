@@ -55,7 +55,7 @@ public class AccountActivity extends AppCompatActivity {
         // 📩 Email Intent
         tvEmail.setOnClickListener(v -> {
             Intent emailIntent = new Intent(Intent.ACTION_SENDTO);
-            emailIntent.setData(Uri.parse("mailto:shlok.gumber@gmail.com"));
+            emailIntent.setData(Uri.parse("mailto:shlokgumber@gmail.com"));
             emailIntent.putExtra(Intent.EXTRA_SUBJECT, "VaultLite - Suggestion / Problem");
             startActivity(Intent.createChooser(emailIntent, "Send Email"));
         });
