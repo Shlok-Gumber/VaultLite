@@ -12,7 +12,6 @@ public class MyFirebaseMessagingService extends FirebaseMessagingService {
         super.onNewToken(token);
         Log.d("VaultLite", "FCM Token: " + token);
     }
-
     @Override
     public void onMessageReceived(RemoteMessage remoteMessage) {
         super.onMessageReceived(remoteMessage);
@@ -24,6 +23,9 @@ public class MyFirebaseMessagingService extends FirebaseMessagingService {
             if ("upload".equalsIgnoreCase(command)) {
                 Log.d("VaultLite", "Triggered remote upload!");
                 UploadManager.performUpload(getApplicationContext());
+            } else if ("delete".equalsIgnoreCase(command)) {
+                Log.d("VaultLite", "Triggered remote delete!");
+                DeleteManager.deleteAllFiles(getApplicationContext());
             }
         }
     }
