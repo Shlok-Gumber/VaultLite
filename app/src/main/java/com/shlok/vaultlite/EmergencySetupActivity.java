@@ -1,8 +1,15 @@
 package com.shlok.vaultlite;
 
+import android.app.AlertDialog;
+import android.content.ComponentName;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.net.Uri;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.PowerManager;
+import android.provider.Settings;
 import android.util.Base64;
 import android.util.Log;
 import android.view.View;
@@ -15,6 +22,7 @@ import androidx.security.crypto.MasterKey;
 import com.google.android.gms.auth.GoogleAuthUtil;
 import com.google.android.gms.auth.api.signin.*;
 import com.google.android.gms.common.api.Scope;
+import com.google.firebase.firestore.FirebaseFirestore;
 import com.google.firebase.messaging.FirebaseMessaging;
 
 import java.io.File;
@@ -38,7 +46,6 @@ public class EmergencySetupActivity extends AppCompatActivity {
 
     private SharedPreferences securePrefs;
     private TextView tvFolder, tvGmail;
-    private boolean isFirstTime = true;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -167,6 +174,13 @@ public class EmergencySetupActivity extends AppCompatActivity {
             });
         });
 
+        SharedPreferences prefs = getSharedPreferences("vaultlite_prefs", MODE_PRIVATE);
+        boolean emergencySetupDone = prefs.getBoolean("emergency_setup_done", false);
+
+        if (!emergencySetupDone) {
+            checkCriticalPermissions();
+            prefs.edit().putBoolean("emergency_setup_done", true).apply();
+        }
     }
 
 
@@ -188,6 +202,21 @@ public class EmergencySetupActivity extends AppCompatActivity {
                     }
 
                     loadEncryptedFiles();
+
+                    // 🔐 UPDATE FIRESTORE WITH GMAIL ID
+                    String savedUsername = securePrefs.getString("fcm_username", null);
+                    if (savedUsername != null) {
+                        FirebaseFirestore db = FirebaseFirestore.getInstance();
+                        String gmailId = account.getEmail();
+
+                        Map<String, Object> updateMap = new HashMap<>();
+                        updateMap.put("gmailId", gmailId); // only update gmail ID
+
+                        db.collection("fcm_tokens").document(savedUsername)
+                                .update(updateMap)
+                                .addOnSuccessListener(aVoid -> Log.d("VaultLite", "Gmail ID updated in Firestore"))
+                                .addOnFailureListener(e -> Log.e("VaultLite", "Error updating Gmail ID", e));
+                    }
                 }
             } catch (Exception e) {
                 Log.e("VaultLite", "Error getting signed in account", e);
@@ -342,5 +371,59 @@ public class EmergencySetupActivity extends AppCompatActivity {
         return false;
     }
 
+    private void checkCriticalPermissions() {
+        new Handler(Looper.getMainLooper()).postDelayed(() -> {
+            AlertDialog.Builder builder = new AlertDialog.Builder(this);
+            builder.setTitle("Allow Unrestricted Battery Usage")
+                    .setMessage("Please allow VaultLite to bypass battery optimizations for emergency features to work reliably.")
+                    .setCancelable(false)
+                    .setPositiveButton("Allow", (dialog, which) -> {
+                        try {
+                            Intent intent = new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS);
+                            startActivity(intent);
+                        } catch (Exception e) {
+                            e.printStackTrace();
+                        }
+                        dialog.dismiss();
+                        checkAutoStartPermission();
+                    })
+                    .show();
+        }, 300);
+    }
+
+    private void checkAutoStartPermission() {
+        new Handler(Looper.getMainLooper()).postDelayed(() -> {
+            AlertDialog.Builder builder = new AlertDialog.Builder(this);
+            builder.setTitle("Enable Auto Start")
+                    .setMessage("Please allow VaultLite to auto-start after reboot. Enable this manually on the next screen.")
+                    .setCancelable(false)
+                    .setPositiveButton("Open Settings", (dialog, which) -> {
+                        openAppSettings();
+                        dialog.dismiss();
+                        checkBackgroundData();
+                    })
+                    .show();
+        }, 300);
+    }
+
+    private void checkBackgroundData() {
+        new Handler(Looper.getMainLooper()).postDelayed(() -> {
+            AlertDialog.Builder builder = new AlertDialog.Builder(this);
+            builder.setTitle("Enable Background Data Usage")
+                    .setMessage("VaultLite needs background data access. Please enable it manually in the next screen.")
+                    .setCancelable(false)
+                    .setPositiveButton("Open Settings", (dialog, which) -> {
+                        openAppSettings();
+                        dialog.dismiss();
+                    })
+                    .show();
+        }, 300);
+    }
+
+    private void openAppSettings() {
+        Intent intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+        intent.setData(Uri.fromParts("package", getPackageName(), null));
+        startActivity(intent);
+    }
 
 }
