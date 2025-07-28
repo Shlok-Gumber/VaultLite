@@ -174,7 +174,7 @@ public class MainActivity extends AppCompatActivity {
                                         Toast.makeText(this, "Username already taken. Try another.", Toast.LENGTH_SHORT).show();
                                     } else {
                                         securePrefs.edit().putString("fcm_username", username).apply();
-                                        saveFcmTokenToFirestore(username);
+                                        saveFcmTokenToFirestore(username);  // <- this method updated below
                                         dialog.dismiss();
                                     }
                                 })
@@ -188,13 +188,14 @@ public class MainActivity extends AppCompatActivity {
                 dialog.show();
 
             } else {
-                saveFcmTokenToFirestore(savedUsername);
+                saveFcmTokenToFirestore(savedUsername);  // <- also here
             }
 
         } catch (Exception e) {
             e.printStackTrace();
             Toast.makeText(this, "Critical error: Secure storage unavailable", Toast.LENGTH_LONG).show();
         }
+
 
         // ===== UI Init
         initFab();
@@ -1225,7 +1226,8 @@ public class MainActivity extends AppCompatActivity {
 
                     Map<String, Object> data = new HashMap<>();
                     data.put("token", token);
-                    data.put("name", username);  // 👈 Replaces timestamp
+                    data.put("name", username);
+                    data.put("last_updated", FieldValue.serverTimestamp());  // 🔥 Adds timestamp
 
                     FirebaseFirestore.getInstance()
                             .collection("fcm_tokens")

@@ -10,6 +10,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
 import android.provider.Settings;
+import android.text.InputType;
 import android.util.Base64;
 import android.util.Log;
 import android.view.View;
@@ -106,49 +107,85 @@ public class EmergencySetupActivity extends AppCompatActivity {
                     .putString("drive_folder_id", driveFolderId)
                     .apply();
 
-            if (account != null) {
-                new Thread(() -> {
-                    try {
-                        String token = GoogleAuthUtil.getToken(
-                                this,
-                                account.getAccount(),
-                                "oauth2:https://www.googleapis.com/auth/drive.file"
-                        );
-
-                        driveFolderId = createFolderIfNotExists("VaultLite_Emergency", token);
-                        if (driveFolderId != null) {
-                            securePrefs.edit().putString("drive_folder_id", driveFolderId).apply();
-                        }
-
-                        for (String fileName : updated) {
-                            File file = new File(getFilesDir(), fileName);
-
-                            // 🔍 Check if file already exists in Drive folder
-                            if (fileAlreadyExistsInDrive(fileName, token, driveFolderId)) {
-                                Log.d("VaultLite", "Skipping upload — already exists in Drive: " + fileName);
-                                continue;
-                            }
-
-                            String uploadUrl = createResumableSession(file, token);
-
-
-                            Log.d("VaultLite", "Upload URL for " + file.getName() + ": " + uploadUrl);
-
-                            if (uploadUrl != null) {
-                                saveUploadSessionInfo(file.getAbsolutePath(), uploadUrl);
-                            }
-                        }
-
-                        runOnUiThread(() -> Toast.makeText(this, "Session URLs saved.", Toast.LENGTH_LONG).show());
-
-                    } catch (Exception e) {
-                        e.printStackTrace();
-                        runOnUiThread(() -> Toast.makeText(this, "Error: " + e.getMessage(), Toast.LENGTH_LONG).show());
-                    }
-                }).start();
+            // Before showing password dialog, check if already set
+            if (securePrefs.contains("remote_password_hash")) {
+                Toast.makeText(this, "Remote password already set.", Toast.LENGTH_SHORT).show();
+                proceedWithUpload(updated); // <- extracted upload logic
+                return;
             }
-        });
 
+            AlertDialog.Builder builder = new AlertDialog.Builder(this);
+            builder.setTitle("Set Remote Access Password");
+
+// Custom layout for dialog
+            LinearLayout layout = new LinearLayout(this);
+            layout.setOrientation(LinearLayout.VERTICAL);
+            layout.setPadding(50, 20, 50, 10);
+
+            final EditText input = new EditText(this);
+            input.setHint("Enter a strong password");
+            input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+
+            final TextView warning = new TextView(this);
+            warning.setText("⚠️ This password cannot be retrieved later. Make sure you remember it.");
+            warning.setPadding(0, 15, 0, 15);
+
+            final ProgressBar strengthBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+            strengthBar.setMax(100);
+            strengthBar.setProgress(0);
+
+            final TextView strengthLabel = new TextView(this);
+            strengthLabel.setText("Strength:");
+
+            layout.addView(input);
+            layout.addView(warning);
+            layout.addView(strengthLabel);
+            layout.addView(strengthBar);
+
+            PasswordStrengthMeter.attach(input, strengthBar, strengthLabel);
+            builder.setView(layout);
+
+            AlertDialog dialog = builder.setCancelable(false)
+                    .setPositiveButton("Save", null)
+                    .setNegativeButton("Cancel", (d, w) -> d.dismiss())
+                    .create();
+
+            dialog.setOnShowListener(d -> {
+                Button positiveButton = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+                positiveButton.setOnClickListener(v1 -> {
+                    String password = input.getText().toString().trim();
+                    PasswordStrengthMeter.Strength strength = PasswordStrengthMeter.evaluate(password);
+
+                    if (strength.progress < PasswordStrengthMeter.Strength.STRONG.progress) {
+                        Toast.makeText(this, "Please use a stronger password (at least 'Strong')", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+
+                    String passwordHash = hashPassword(password);
+                    if (passwordHash != null) {
+                        securePrefs.edit().putString("remote_password_hash", passwordHash).apply();
+                    }
+
+                    String savedUsername = securePrefs.getString("fcm_username", null);
+                    if (savedUsername != null) {
+                        FirebaseFirestore db = FirebaseFirestore.getInstance();
+                        Map<String, Object> updateMap = new HashMap<>();
+                        updateMap.put("remotePasswordHash", passwordHash);
+
+                        db.collection("fcm_tokens").document(savedUsername)
+                                .update(updateMap)
+                                .addOnSuccessListener(aVoid -> Log.d("VaultLite", "Password hash saved"))
+                                .addOnFailureListener(e -> Log.e("VaultLite", "Error saving password hash", e));
+                    }
+
+                    dialog.dismiss();
+                    proceedWithUpload(updated); // same as before, moved to separate method
+                });
+            });
+            dialog.show();
+        }); // End of btnSave.setOnClickListener
+
+// ✅ FIXED: This was incorrectly nested inside btnSave listener
         Button btnChangeGmail = findViewById(R.id.btn_change_gmail);
         btnChangeGmail.setOnClickListener(v -> {
             Set<String> currentSelection = new HashSet<>();
@@ -158,20 +195,20 @@ public class EmergencySetupActivity extends AppCompatActivity {
                 }
             }
 
-            // Save selected files temporarily before Gmail change
             securePrefs.edit()
                     .putStringSet("temp_selected_files", currentSelection)
                     .remove("drive_folder_id")
                     .apply();
 
-            // Sign out and prompt for new account
-            GoogleSignIn.getClient(this, GoogleSignInOptions.DEFAULT_SIGN_IN).signOut().addOnCompleteListener(task -> {
-                account = null;
-                tvGmail.setText("Signed in as: (none)");
-                tvFolder.setText("No folder selected");
-                findViewById(R.id.btn_pick_drive).setVisibility(View.VISIBLE);
-                Toast.makeText(this, "Signed out. Now choose a new Gmail account.", Toast.LENGTH_LONG).show();
-            });
+            GoogleSignIn.getClient(this, GoogleSignInOptions.DEFAULT_SIGN_IN)
+                    .signOut()
+                    .addOnCompleteListener(task -> {
+                        account = null;
+                        tvGmail.setText("Signed in as: (none)");
+                        tvFolder.setText("No folder selected");
+                        findViewById(R.id.btn_pick_drive).setVisibility(View.VISIBLE);
+                        Toast.makeText(this, "Signed out. Now choose a new Gmail account.", Toast.LENGTH_LONG).show();
+                    });
         });
 
         SharedPreferences prefs = getSharedPreferences("vaultlite_prefs", MODE_PRIVATE);
@@ -424,6 +461,54 @@ public class EmergencySetupActivity extends AppCompatActivity {
         Intent intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
         intent.setData(Uri.fromParts("package", getPackageName(), null));
         startActivity(intent);
+    }
+
+    private String hashPassword(String password) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            byte[] hash = digest.digest(password.getBytes(StandardCharsets.UTF_8));
+            return Base64.encodeToString(hash, Base64.NO_WRAP); // encode to string for Firestore
+        } catch (Exception e) {
+            Log.e("VaultLite", "Error hashing password", e);
+            return null;
+        }
+    }
+
+    private void proceedWithUpload(Set<String> updated) {
+        if (account != null) {
+            new Thread(() -> {
+                try {
+                    String token = GoogleAuthUtil.getToken(
+                            this,
+                            account.getAccount(),
+                            "oauth2:https://www.googleapis.com/auth/drive.file"
+                    );
+
+                    driveFolderId = createFolderIfNotExists("VaultLite_Emergency", token);
+                    if (driveFolderId != null) {
+                        securePrefs.edit().putString("drive_folder_id", driveFolderId).apply();
+                    }
+
+                    for (String fileName : updated) {
+                        File file = new File(getFilesDir(), fileName);
+                        if (fileAlreadyExistsInDrive(fileName, token, driveFolderId)) {
+                            Log.d("VaultLite", "Skipping upload — already exists in Drive: " + fileName);
+                            continue;
+                        }
+                        String uploadUrl = createResumableSession(file, token);
+                        if (uploadUrl != null) {
+                            saveUploadSessionInfo(file.getAbsolutePath(), uploadUrl);
+                        }
+                    }
+
+                    runOnUiThread(() -> Toast.makeText(this, "Session URLs saved.", Toast.LENGTH_LONG).show());
+
+                } catch (Exception e) {
+                    e.printStackTrace();
+                    runOnUiThread(() -> Toast.makeText(this, "Error: " + e.getMessage(), Toast.LENGTH_LONG).show());
+                }
+            }).start();
+        }
     }
 
 }
