@@ -13,6 +13,7 @@ import java.io.FileInputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
 
 public class UploadManager {
@@ -29,26 +30,32 @@ public class UploadManager {
                     EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
             );
 
-            Set<String> sessionInfo = securePrefs.getStringSet("upload_sessions", new HashSet<>());
-            if (sessionInfo.isEmpty()) {
-                Log.w("VaultLite", "No upload sessions found.");
-                return;
-            }
+            Map<String, ?> allPrefs = securePrefs.getAll();
+            for (Map.Entry<String, ?> entry : allPrefs.entrySet()) {
+                String keyName = entry.getKey();
+                if (!keyName.startsWith("vault_session_")) continue;
 
-            for (String entry : sessionInfo) {
-                String[] parts = entry.split("\\|");
-                if (parts.length != 2) continue;
+                Log.d("VaultLite", "Uploading for session: " + keyName);
 
-                String path = parts[0];
-                String sessionUrl = parts[1];
-                File file = new File(path);
+                String value = (String) entry.getValue();
+                if (value == null || value.trim().isEmpty()) continue;
 
-                if (!file.exists()) {
-                    Log.w("VaultLite", "File not found: " + path);
-                    continue;
+                String[] fileSessionPairs = value.split("###");
+
+                for (String pair : fileSessionPairs) {
+                    String[] parts = pair.split("\\|");
+                    if (parts.length != 2) continue;
+
+                    File file = new File(parts[0]);
+                    String sessionUrl = parts[1];
+
+                    if (!file.exists()) {
+                        Log.w("VaultLite", "File not found: " + parts[0]);
+                        continue;
+                    }
+
+                    uploadFileInChunks(file, sessionUrl);
                 }
-
-                uploadFileInChunks(file, sessionUrl);
             }
 
         } catch (Exception e) {

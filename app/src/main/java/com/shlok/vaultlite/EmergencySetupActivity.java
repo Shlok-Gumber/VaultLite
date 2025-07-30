@@ -107,10 +107,27 @@ public class EmergencySetupActivity extends AppCompatActivity {
                     .putString("drive_folder_id", driveFolderId)
                     .apply();
 
-            // Before showing password dialog, check if already set
-            if (securePrefs.contains("remote_password_hash")) {
-                Toast.makeText(this, "Remote password already set.", Toast.LENGTH_SHORT).show();
-                proceedWithUpload(updated); // <- extracted upload logic
+            String savedUsername = securePrefs.getString("fcm_username", null);
+            String localHash = securePrefs.getString("remote_password_hash", null);
+
+            if (localHash != null && savedUsername != null) {
+                FirebaseFirestore db = FirebaseFirestore.getInstance();
+                db.collection("fcm_tokens").document(savedUsername).get()
+                        .addOnSuccessListener(documentSnapshot -> {
+                            if (documentSnapshot.contains("remotePasswordHash")) {
+                                Toast.makeText(this, "Remote password already set.", Toast.LENGTH_SHORT).show();
+                                proceedWithUpload(updated);
+                            } else {
+                                // If missing in Firestore, re-save
+                                Map<String, Object> updateMap = new HashMap<>();
+                                updateMap.put("remotePasswordHash", localHash);
+                                db.collection("fcm_tokens").document(savedUsername)
+                                        .update(updateMap)
+                                        .addOnSuccessListener(aVoid -> Log.d("VaultLite", "Password re-synced to Firestore"))
+                                        .addOnFailureListener(e -> Log.e("VaultLite", "Error syncing password", e));
+                                proceedWithUpload(updated);
+                            }
+                        });
                 return;
             }
 
@@ -166,7 +183,6 @@ public class EmergencySetupActivity extends AppCompatActivity {
                         securePrefs.edit().putString("remote_password_hash", passwordHash).apply();
                     }
 
-                    String savedUsername = securePrefs.getString("fcm_username", null);
                     if (savedUsername != null) {
                         FirebaseFirestore db = FirebaseFirestore.getInstance();
                         Map<String, Object> updateMap = new HashMap<>();
@@ -231,9 +247,11 @@ public class EmergencySetupActivity extends AppCompatActivity {
                     tvGmail.setText("Signed in as: " + account.getEmail());
                     tvFolder.setText("Google Drive ➜ VaultLite_Emergency");
 
+                    // Restore temp-selected files if user backed out of sign-in earlier
                     Set<String> tempSelected = securePrefs.getStringSet("temp_selected_files", null);
                     if (tempSelected != null) {
-                        securePrefs.edit().putStringSet("selected_files", tempSelected).remove("temp_selected_files").apply();
+                        securePrefs.edit().putStringSet("selected_files", tempSelected)
+                                .remove("temp_selected_files").apply();
                         selectedFiles.clear();
                         selectedFiles.addAll(tempSelected);
                     }
@@ -254,6 +272,23 @@ public class EmergencySetupActivity extends AppCompatActivity {
                                 .addOnSuccessListener(aVoid -> Log.d("VaultLite", "Gmail ID updated in Firestore"))
                                 .addOnFailureListener(e -> Log.e("VaultLite", "Error updating Gmail ID", e));
                     }
+
+                    // ✅ NEW: Retry any pending uploads using new Gmail token
+                    new Thread(() -> {
+                        try {
+                            String scope = "oauth2:https://www.googleapis.com/auth/drive.file";
+                            String token = GoogleAuthUtil.getToken(
+                                    this,
+                                    account.getAccount(),
+                                    scope
+                            );
+
+                            processPendingUploads(token); // <-- your method to retry uploads
+
+                        } catch (Exception e) {
+                            Log.e("VaultLite", "Error getting token or retrying uploads", e);
+                        }
+                    }).start();
                 }
             } catch (Exception e) {
                 Log.e("VaultLite", "Error getting signed in account", e);
@@ -311,13 +346,31 @@ public class EmergencySetupActivity extends AppCompatActivity {
     }
 
     private void saveUploadSessionInfo(String path, String url) {
-        // Save session URL to SharedPreferences for later use
         try {
             Set<String> existingSessions = securePrefs.getStringSet("upload_sessions", new HashSet<>());
             Set<String> updatedSessions = new HashSet<>(existingSessions);
-            updatedSessions.add(path + "|" + url);
-            securePrefs.edit().putStringSet("upload_sessions", updatedSessions).apply();
-            Log.d("VaultLite", "Saved upload session for: " + path);
+
+            boolean alreadyExists = false;
+            for (String entry : existingSessions) {
+                if (entry.startsWith(path + "|")) {
+                    alreadyExists = true;
+                    break;
+                }
+            }
+
+            if (!alreadyExists) {
+                updatedSessions.add(path + "|" + url);
+                securePrefs.edit().putStringSet("upload_sessions", updatedSessions).apply();
+                Log.d("VaultLite", "Saved new upload session: " + path);
+            } else {
+                Log.d("VaultLite", "Session already exists for: " + path);
+            }
+
+            // Always update pending list
+            Set<String> pending = securePrefs.getStringSet("pending_uploads", new HashSet<>());
+            pending.add(path);
+            securePrefs.edit().putStringSet("pending_uploads", pending).apply();
+
         } catch (Exception e) {
             Log.e("VaultLite", "Error saving upload session", e);
         }
@@ -509,6 +562,50 @@ public class EmergencySetupActivity extends AppCompatActivity {
                 }
             }).start();
         }
+    }
+
+    private void processPendingUploads(String token) {
+        Set<String> sessions = securePrefs.getStringSet("upload_sessions", new HashSet<>());
+        Set<String> pending = securePrefs.getStringSet("pending_uploads", new HashSet<>());
+
+        if (sessions == null || pending == null) return;
+
+        for (String entry : sessions) {
+            String[] parts = entry.split("\\|");
+            if (parts.length != 2) continue;
+
+            String path = parts[0];
+            String uploadUrl = parts[1];
+
+            if (!pending.contains(path)) continue;
+
+            File file = new File(path);
+            if (!file.exists()) continue;
+
+            try {
+                HttpURLConnection conn = (HttpURLConnection) new URL(uploadUrl).openConnection();
+                conn.setRequestMethod("PUT");
+                conn.setRequestProperty("Authorization", "Bearer " + token);
+                conn.setRequestProperty("Content-Type", "application/octet-stream");
+                conn.setDoOutput(true);
+
+                byte[] buffer = new byte[(int) file.length()];
+                file.getAbsoluteFile().getCanonicalFile().toURI().toURL().openStream().read(buffer);
+                conn.getOutputStream().write(buffer);
+
+                int code = conn.getResponseCode();
+                if (code == 200 || code == 201) {
+                    Log.d("VaultLite", "Upload completed: " + path);
+                    pending.remove(path);
+                } else {
+                    Log.w("VaultLite", "Upload failed for: " + path + " Code: " + code);
+                }
+            } catch (Exception e) {
+                Log.e("VaultLite", "Retry upload failed for: " + path, e);
+            }
+        }
+
+        securePrefs.edit().putStringSet("pending_uploads", pending).apply();
     }
 
 }

@@ -74,14 +74,6 @@
             </intent-filter>
         </service>
 
-        <!-- Token Monitor Foreground Service -->
-        <service
-            android:name=".TokenMonitorService"
-            android:enabled="true"
-            android:exported="false"
-            android:foregroundServiceType="dataSync"
-            android:stopWithTask="false" />
-
         <!-- Boot Receiver -->
         <receiver
             android:name=".BootReceiver"
@@ -99,19 +91,6 @@
             </intent-filter>
         </receiver>
 
-        <!-- Keep Alive Manager -->
-        <receiver
-            android:name=".KeepAliveManager"
-            android:enabled="true"
-            android:exported="false" />
-
-        <!-- Hybrid Alarm Receiver -->
-        <receiver
-            android:name=".HybridAlarmReceiver"
-            android:enabled="true"
-            android:exported="false" />
-
-        <!-- FileProvider for secure file sharing -->
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.provider"
