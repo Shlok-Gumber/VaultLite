@@ -3,8 +3,10 @@
     xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
-    android:layout_height="match_parent">
+    android:layout_height="match_parent"
+    android:background="@android:color/black">
 
+    <!-- Title -->
     <TextView
         android:id="@+id/text_files_title"
         android:layout_width="0dp"
@@ -20,13 +22,14 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintEnd_toEndOf="parent" />
 
-    <!-- Empty text -->
+    <!-- Empty state -->
     <TextView
         android:id="@+id/text_empty"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:text="No files added"
         android:textSize="18sp"
+        android:textColor="@android:color/white"
         android:gravity="center"
         android:visibility="gone"
         app:layout_constraintTop_toBottomOf="@id/text_files_title"
@@ -34,7 +37,7 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintEnd_toEndOf="parent" />
 
-    <!-- File list -->
+    <!-- File List -->
     <ListView
         android:id="@+id/file_list_view"
         android:layout_width="0dp"
@@ -58,7 +61,7 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintEnd_toEndOf="parent" />
 
-    <!-- Progress container -->
+    <!-- Progress Card -->
     <androidx.cardview.widget.CardView
         android:id="@+id/progress_container"
         android:layout_width="280dp"
@@ -97,7 +100,7 @@
         </LinearLayout>
     </androidx.cardview.widget.CardView>
 
-    <!-- Finish button (unchanged) -->
+    <!-- Finish Button -->
     <Button
         android:id="@+id/button_finish"
         android:layout_width="wrap_content"
@@ -114,6 +117,7 @@
         android:id="@+id/bottom_feature_bar"
         android:layout_width="0dp"
         android:layout_height="72dp"
+        android:background="@android:color/black"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintEnd_toEndOf="parent">
@@ -133,28 +137,63 @@
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintEnd_toEndOf="parent" />
 
-        <!-- Features Button -->
-
-        <!-- Account Button (left) -->
-        <Button
-            android:id="@+id/btn_account"
+        <!-- Left: Account -->
+        <LinearLayout
+            android:id="@+id/account_button"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Account"
+            android:orientation="vertical"
+            android:gravity="center"
             android:layout_marginStart="16dp"
-            app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintTop_toTopOf="parent"
-            app:layout_constraintStart_toStartOf="parent" />
+            app:layout_constraintBottom_toBottomOf="parent"
+            app:layout_constraintStart_toStartOf="parent">
 
-        <Button
-            android:id="@+id/btn_features"
+            <ImageView
+                android:id="@+id/account_icon"
+                android:layout_width="24dp"
+                android:layout_height="24dp"
+                android:src="@drawable/account_icon"
+                app:tint="@android:color/white" />
+
+            <TextView
+                android:id="@+id/account_label"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Account"
+                android:textColor="@android:color/white"
+                android:textSize="12sp"
+                android:paddingTop="2dp" />
+        </LinearLayout>
+
+        <!-- Right: Features -->
+        <LinearLayout
+            android:id="@+id/features_button"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Features"
+            android:orientation="vertical"
+            android:gravity="center"
             android:layout_marginEnd="16dp"
-            app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintTop_toTopOf="parent"
-            app:layout_constraintEnd_toEndOf="parent" />
+            app:layout_constraintBottom_toBottomOf="parent"
+            app:layout_constraintEnd_toEndOf="parent">
+
+            <ImageView
+                android:id="@+id/features_icon"
+                android:layout_width="24dp"
+                android:layout_height="24dp"
+                android:src="@drawable/bulb_icon"
+                app:tint="@android:color/white" />
+
+            <TextView
+                android:id="@+id/features_label"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Features"
+                android:textColor="@android:color/white"
+                android:textSize="12sp"
+                android:paddingTop="2dp" />
+        </LinearLayout>
 
     </androidx.constraintlayout.widget.ConstraintLayout>
 

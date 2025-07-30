@@ -25,6 +25,7 @@ import android.webkit.MimeTypeMap;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.ProgressBar;
 import android.widget.TextView;
@@ -206,10 +207,11 @@ public class MainActivity extends AppCompatActivity {
         progressText    = findViewById(R.id.progressText);
         progressOverlay = findViewById(R.id.progress_overlay);
 
-        FloatingActionButton fab = findViewById(R.id.fab_add_file);
-        Button featuresButton    = findViewById(R.id.btn_features);
-        Button finishButton      = findViewById(R.id.button_finish);
-        Button btnAccount        = findViewById(R.id.btn_account);
+        FloatingActionButton fab     = findViewById(R.id.fab_add_file);
+        LinearLayout featuresButton  = findViewById(R.id.features_button); // ⬅ Replaced Button with LinearLayout
+        LinearLayout accountButton   = findViewById(R.id.account_button);  // ⬅ Replaced Button with LinearLayout
+        Button finishButton          = findViewById(R.id.button_finish);
+
 
         adapter = new FileListAdapter(this, fileNames, new FileListAdapter.FileActionListener() {
             @Override public void onDecryptClick(String f)        { showPasswordPromptForDecryption(f); }
@@ -248,7 +250,7 @@ public class MainActivity extends AppCompatActivity {
         featuresButton.setOnClickListener(v ->
                 startActivity(new Intent(MainActivity.this, FeaturesActivity.class)));
 
-        btnAccount.setOnClickListener(v ->
+        accountButton.setOnClickListener(v ->
                 startActivity(new Intent(MainActivity.this, AccountActivity.class)));
 
         finishButton.setOnClickListener(v -> {
@@ -1474,15 +1476,29 @@ public class MainActivity extends AppCompatActivity {
         String savedPassword = MasterPasswordManager.getMasterPassword(this);
 
         if (savedPassword != null) {
-            deleteOriginalRequested = false;
-            encryptSelectedFile(uri, fileName, savedPassword);
+            if (isCameraCapture) {
+                deleteOriginalRequested = false;
+                encryptSelectedFile(uri, fileName, savedPassword);
+            } else {
+                new AlertDialog.Builder(this)
+                        .setTitle("Delete original file?")
+                        .setMessage("Do you want to delete the original file after encryption?")
+                        .setPositiveButton("Yes, delete", (dialog, which) -> {
+                            deleteOriginalRequested = true;
+                            encryptSelectedFile(uri, fileName, savedPassword);
+                        })
+                        .setNegativeButton("No, keep it", (dialog, which) -> {
+                            deleteOriginalRequested = false;
+                            encryptSelectedFile(uri, fileName, savedPassword);
+                        })
+                        .setCancelable(false)
+                        .show();
+            }
 
         } else if (MasterPasswordManager.isMasterPasswordDeclined(this)) {
-            // User already said NO previously
             showPasswordPrompt(uri, fileName, isCameraCapture);
 
         } else {
-            // Ask user for enabling master password
             new AlertDialog.Builder(this)
                     .setTitle("Use One Password for All Files?")
                     .setMessage("Would you like to set a single strong password to use for encrypting all files from now on? You’ll only need to enter it once.")
