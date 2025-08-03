@@ -8,6 +8,7 @@ import androidx.security.crypto.EncryptedSharedPreferences;
 import androidx.security.crypto.MasterKey;
 
 import com.google.firebase.firestore.FirebaseFirestore;
+import com.google.firebase.firestore.SetOptions;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -41,7 +42,7 @@ public class TokenManager {
             FirebaseFirestore.getInstance()
                     .collection("fcm_tokens")
                     .document(username)
-                    .set(data)
+                    .set(data, SetOptions.merge())
                     .addOnSuccessListener(unused ->
                             Log.d("VaultLite", "✅ Token saved under username: " + username))
                     .addOnFailureListener(e ->

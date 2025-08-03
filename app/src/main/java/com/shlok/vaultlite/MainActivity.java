@@ -45,6 +45,7 @@ import com.google.android.material.floatingactionbutton.FloatingActionButton;
 import com.google.android.material.snackbar.Snackbar;
 import com.google.firebase.firestore.FieldValue;
 import com.google.firebase.firestore.FirebaseFirestore;
+import com.google.firebase.firestore.SetOptions;
 import com.google.firebase.messaging.FirebaseMessaging;
 
 import java.io.File;
@@ -1233,8 +1234,8 @@ public class MainActivity extends AppCompatActivity {
 
                     FirebaseFirestore.getInstance()
                             .collection("fcm_tokens")
-                            .document(username) // Username is document ID
-                            .set(data)
+                            .document(username)
+                            .set(data, SetOptions.merge())
                             .addOnSuccessListener(unused ->
                                     Log.d("VaultLite", "Token saved under username: " + username))
                             .addOnFailureListener(e ->

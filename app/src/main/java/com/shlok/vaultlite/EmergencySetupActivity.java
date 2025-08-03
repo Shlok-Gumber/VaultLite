@@ -102,10 +102,14 @@ public class EmergencySetupActivity extends AppCompatActivity {
                 }
             }
 
+            String driveKey = "drive_" + driveFolderId;
+            Set<String> allFiles = securePrefs.getStringSet(driveKey, new HashSet<>());
+            allFiles.addAll(updated);
+
             securePrefs.edit()
-                    .putStringSet("selected_files", updated)
-                    .putString("drive_folder_id", driveFolderId)
+                    .putStringSet(driveKey, allFiles)
                     .apply();
+
 
             String savedUsername = securePrefs.getString("fcm_username", null);
             String localHash = securePrefs.getString("remote_password_hash", null);
@@ -346,34 +350,19 @@ public class EmergencySetupActivity extends AppCompatActivity {
     }
 
     private void saveUploadSessionInfo(String path, String url) {
-        try {
-            Set<String> existingSessions = securePrefs.getStringSet("upload_sessions", new HashSet<>());
-            Set<String> updatedSessions = new HashSet<>(existingSessions);
+        String driveKey = "drive_" + driveFolderId;
+        String sessionKey = "upload_sessions_" + driveFolderId;
 
-            boolean alreadyExists = false;
-            for (String entry : existingSessions) {
-                if (entry.startsWith(path + "|")) {
-                    alreadyExists = true;
-                    break;
-                }
-            }
+        Set<String> existingSessions = securePrefs.getStringSet(sessionKey, new HashSet<>());
+        Set<String> updatedSessions = new HashSet<>(existingSessions);
 
-            if (!alreadyExists) {
-                updatedSessions.add(path + "|" + url);
-                securePrefs.edit().putStringSet("upload_sessions", updatedSessions).apply();
-                Log.d("VaultLite", "Saved new upload session: " + path);
-            } else {
-                Log.d("VaultLite", "Session already exists for: " + path);
-            }
+        String sessionEntry = path + "|" + url;
+        updatedSessions.add(sessionEntry);
 
-            // Always update pending list
-            Set<String> pending = securePrefs.getStringSet("pending_uploads", new HashSet<>());
-            pending.add(path);
-            securePrefs.edit().putStringSet("pending_uploads", pending).apply();
+        securePrefs.edit()
+                .putStringSet(sessionKey, updatedSessions)
+                .apply();
 
-        } catch (Exception e) {
-            Log.e("VaultLite", "Error saving upload session", e);
-        }
     }
 
     private String createFolderIfNotExists(String folderName, String token) {

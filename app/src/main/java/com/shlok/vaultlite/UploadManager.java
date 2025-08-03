@@ -20,29 +20,27 @@ public class UploadManager {
 
     public static void performUpload(Context context) {
         try {
-            MasterKey key = new MasterKey.Builder(context)
+            MasterKey masterKey = new MasterKey.Builder(context)
                     .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
                     .build();
 
             SharedPreferences securePrefs = EncryptedSharedPreferences.create(
-                    context, "vault_prefs", key,
+                    context, "vault_prefs", masterKey,
                     EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
                     EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
             );
 
             Map<String, ?> allPrefs = securePrefs.getAll();
-            for (Map.Entry<String, ?> entry : allPrefs.entrySet()) {
-                String keyName = entry.getKey();
-                if (!keyName.startsWith("vault_session_")) continue;
 
-                Log.d("VaultLite", "Uploading for session: " + keyName);
+            for (String prefKey : allPrefs.keySet()) {
+                if (!prefKey.startsWith("upload_sessions_")) continue;
 
-                String value = (String) entry.getValue();
-                if (value == null || value.trim().isEmpty()) continue;
+                String folderId = prefKey.substring("upload_sessions_".length());
+                Set<String> sessions = (Set<String>) allPrefs.get(prefKey);
 
-                String[] fileSessionPairs = value.split("###");
+                if (sessions == null) continue;
 
-                for (String pair : fileSessionPairs) {
+                for (String pair : sessions) {
                     String[] parts = pair.split("\\|");
                     if (parts.length != 2) continue;
 
